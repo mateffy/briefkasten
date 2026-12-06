@@ -35,6 +35,18 @@ briefkasten listen --since 10m --once --timeout 30m \
 `listen` prints the events on standard output and its status lines (`ready`, `gap`, `error`,
 `timeout`) on standard error.
 
+The agent skill (`SKILL.md`, shipped in this package) teaches a coding agent all of this:
+
+```bash
+briefkasten skill                     # prints it
+briefkasten skill --install           # saves it as ~/.claude/skills/briefkasten/SKILL.md
+npx @briefkasten/cli skill --install  # the same, without installing the CLI
+```
+
+`--install` asks before it replaces a different file (`--force` replaces it without asking),
+`--dir <path>` picks another skills folder, and `--path` prints where it goes. Code can read the
+file as `@briefkasten/cli/SKILL.md`.
+
 `briefkasten --help` lists every command; `briefkasten commands --json` lists them with their
 flags, for machines.
 

@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/cli",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "The briefkasten CLI: manage any instance (local file or remote, with login), run the gateway, stream events, and an MCP server",
   "keywords": [
     "briefkasten",
@@ -27,10 +27,15 @@
   "files": [
     "dist",
     "bin",
+    "SKILL.md",
     "README.md",
     "LICENSE"
   ],
   "type": "module",
+  "exports": {
+    "./SKILL.md": "./SKILL.md",
+    "./package.json": "./package.json"
+  },
   "publishConfig": {
     "access": "public"
   },

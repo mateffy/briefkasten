@@ -91,6 +91,7 @@ export function nodeDeps(options: {
   readonly openLocal: OpenLocal;
   readonly serveInstance: ServeInstance;
   readonly version: string;
+  readonly skill: string;
 }): Deps {
   const { terminal, process } = options;
   let signal: AbortSignal | undefined;
@@ -121,5 +122,6 @@ export function nodeDeps(options: {
     },
     lines: () => createInterface({ input: terminal.stdin, crlfDelay: Infinity }),
     version: options.version,
+    skill: options.skill,
   };
 }

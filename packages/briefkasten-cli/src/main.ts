@@ -10,6 +10,9 @@ const VERSION = z
   .object({ version: z.string() })
   .parse(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"))).version;
 
+// The agent skill, shipped beside `package.json` (`briefkasten skill` prints it).
+const SKILL = readFileSync(new URL("../SKILL.md", import.meta.url), "utf8");
+
 // A reader that stops early (`briefkasten events | head`) is not an error.
 process.stdout.on("error", (error: NodeJS.ErrnoException) => {
   if (error.code !== "EPIPE") {
@@ -29,6 +32,7 @@ void runMain(
       openLocal: (path) => openLocal(path, adapterDirs),
       serveInstance: (options) => serveInstance({ ...options, adapterDirs }),
       version: VERSION,
+      skill: SKILL,
     }),
   ),
 );

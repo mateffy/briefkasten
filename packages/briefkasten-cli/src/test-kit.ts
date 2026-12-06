@@ -90,6 +90,9 @@ export interface FakeSockets {
   readonly answers: StreamSocket[];
 }
 
+/** The skill the harness's CLI ships: a small one, ending in one newline as the real one does. */
+export const SKILL = "---\nname: briefkasten\n---\n\n# briefkasten\n\nUse `briefkasten listen`.\n";
+
 /** A fresh harness in an empty directory (cwd, home and config dir inside it). */
 export async function harness(env: Record<string, string | undefined> = {}): Promise<Harness> {
   const dir = await mkdtemp(join(tmpdir(), "bk-cli-"));
@@ -187,6 +190,7 @@ export async function harness(env: Record<string, string | undefined> = {}): Pro
       }
     },
     version: "9.9.9",
+    skill: SKILL,
   };
   return {
     deps,

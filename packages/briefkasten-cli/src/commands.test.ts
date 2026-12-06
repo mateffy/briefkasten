@@ -62,6 +62,7 @@ describe("the commands command", () => {
     const names = listed.commands.map((each) => each.name);
     expect(names).toContain("listen");
     expect(names).toContain("commands");
+    expect(names).toContain("skill");
     const login = listed.commands.find((each) => each.name === "login");
     expect(login?.flags.map((flag) => flag.name)).toEqual(
       expect.arrayContaining(["code", "mfa", "wait", "no-wait", "accept-terms", "json"]),

@@ -17,6 +17,7 @@ import { runCommand } from "./run-command";
 import { samplesCommand } from "./samples-command";
 import { sendCommand } from "./send-command";
 import { serverCommand } from "./server-command";
+import { skillCommand } from "./skill-command";
 
 /** The `briefkasten` command: every subcommand, over the given dependencies. */
 
@@ -92,6 +93,7 @@ export function buildCli(deps: Deps): CommandDef {
       send: sendCommand(deps),
       run: runCommand(deps),
       action: actionCommand(deps),
+      skill: skillCommand(deps),
       commands: commandsCommand(deps, () => root),
     },
   });

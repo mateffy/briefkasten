@@ -72,4 +72,6 @@ export interface Deps {
   /** Standard input, line by line (the MCP server reads its messages from it). */
   readonly lines: () => AsyncIterable<string>;
   readonly version: string;
+  /** The agent skill, as the package ships it (`SKILL.md`): `briefkasten skill` prints it. */
+  readonly skill: string;
 }

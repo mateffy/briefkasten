@@ -84,6 +84,7 @@ describe("nodeDeps", () => {
       openLocal: () => Promise.reject(new Error("unused")),
       serveInstance: () => Promise.reject(new Error("unused")),
       version: "1.0.0",
+      skill: "# skill\n",
     });
     deps.io.out("out");
     deps.io.err("err");
@@ -94,6 +95,7 @@ describe("nodeDeps", () => {
     expect(deps.cwd).toBe("/work");
     expect(deps.home).not.toBe("");
     expect(deps.version).toBe("1.0.0");
+    expect(deps.skill).toBe("# skill\n");
     expect(deps.now()).toBeGreaterThan(0);
     await deps.sleep(1);
     expect(deps.timeout(60_000).aborted).toBe(false);
@@ -141,6 +143,7 @@ describe("acceptTerms", () => {
         openLocal: () => Promise.reject(new Error("none")),
         serveInstance: () => Promise.reject(new Error("none")),
         version: "0",
+        skill: "",
       }).io.acceptTerms(),
     ).toBe("no-terminal");
   });
