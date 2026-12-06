@@ -1,0 +1,63 @@
+{
+  "name": "@briefkasten/cli",
+  "version": "0.1.2",
+  "description": "The briefkasten CLI: manage any instance (local file or remote, with login), run the gateway, stream events, and an MCP server",
+  "keywords": [
+    "briefkasten",
+    "cli",
+    "gateway",
+    "mcp",
+    "typescript",
+    "webhooks"
+  ],
+  "homepage": "https://briefkasten.fabrik.computer",
+  "bugs": {
+    "url": "https://github.com/mateffy/briefkasten/issues"
+  },
+  "license": "MIT",
+  "author": "Lukas Mateffy",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mateffy/briefkasten.git",
+    "directory": "packages/briefkasten-cli"
+  },
+  "bin": {
+    "briefkasten": "./bin/briefkasten.mjs"
+  },
+  "files": [
+    "dist",
+    "bin",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@briefkasten/adapter-generic": "workspace:*",
+    "@briefkasten/adapter-github": "workspace:*",
+    "@briefkasten/adapter-linear": "workspace:*",
+    "@briefkasten/adapter-nightwatch": "workspace:*",
+    "@briefkasten/adapter-posthog": "workspace:*",
+    "@briefkasten/adapter-sentry": "workspace:*",
+    "@briefkasten/server": "workspace:*",
+    "briefkasten": "workspace:*",
+    "citty": "^0.2.2",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsdown": "^0.22.3",
+    "typescript": "^5.8.0",
+    "vitest": "^4.0.0"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

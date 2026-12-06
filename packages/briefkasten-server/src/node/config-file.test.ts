@@ -1,0 +1,231 @@
+import type { SecretStore } from "briefkasten";
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  configDirectory,
+  configFile,
+  documentConfigSource,
+  secretKey,
+  secretResolver,
+  writeAtomic,
+} from "./config-file";
+
+function directory(): Promise<string> {
+  return mkdtemp(join(tmpdir(), "briefkasten-config-"));
+}
+
+function memorySecrets(
+  initial: Record<string, string> = {},
+): SecretStore & { readonly values: Record<string, string> } {
+  const values = { ...initial };
+  return {
+    values,
+    get: (key) => Promise.resolve(values[key]),
+    put: (key, value) => {
+      values[key] = value;
+      return Promise.resolve();
+    },
+    delete: (key) => {
+      delete values[key];
+      return Promise.resolve();
+    },
+  };
+}
+
+const PERSONAL = {
+  mode: "personal",
+  server: { port: 3000, publicUrl: "https://hooks.example.com" },
+  projects: { web: { sources: { gh: { adapter: "github", secret: { $env: "GH_SECRET" } } } } },
+  tokens: { laptop: { scope: "subscribe", token: { $env: "LAPTOP_TOKEN" } } },
+};
+
+describe("writeAtomic", () => {
+  it("writes through a temporary file, with a mode when given", async () => {
+    const dir = await directory();
+    const path = join(dir, "f.json");
+    await writeAtomic(path, "one");
+    await writeAtomic(path, "two", 0o600);
+    expect(await readFile(path, "utf8")).toBe("two");
+    expect(await readdir(dir)).toEqual(["f.json"]);
+  });
+});
+
+describe("a config file", () => {
+  it("is read, written back when it is JSON and writable, and read-only otherwise", async () => {
+    const dir = await directory();
+    const path = join(dir, "briefkasten.config.json");
+    await writeFile(path, JSON.stringify(PERSONAL));
+    const store = configFile(path);
+    expect(store.where).toBe(path);
+    const { document, adapters } = await store.read();
+    expect(document.mode).toBe("personal");
+    expect(adapters).toEqual([]);
+    expect(await store.readOnly()).toBeUndefined();
+    await store.write({ ...document, owners: ["ada@example.com"] });
+    expect(JSON.parse(await readFile(path, "utf8"))).toMatchObject({ owners: ["ada@example.com"] });
+    const gone = join(dir, "gone", "briefkasten.config.json");
+    expect(await configFile(gone).readOnly()).toBe(`${gone} is read-only`);
+    expect(await configFile(join(dir, "briefkasten.config.ts")).readOnly()).toContain(
+      "is a TypeScript config",
+    );
+  });
+});
+
+describe("a config directory", () => {
+  it("keeps the settings, one file per project and the tokens, and rewrites only what changed", async () => {
+    const dir = await directory();
+    await writeFile(join(dir, "briefkasten.json"), JSON.stringify({ mode: "personal" }));
+    const store = configDirectory(dir);
+    const empty = await store.read();
+    expect(empty.document.projects).toEqual({});
+    expect(empty.adapters).toEqual([]);
+    await mkdir(join(dir, "projects"));
+    await writeFile(join(dir, "projects", "web.json"), JSON.stringify({ sources: {} }));
+    await writeFile(join(dir, "projects", "notes.txt"), "kept");
+    await writeFile(
+      join(dir, "tokens.json"),
+      JSON.stringify({ laptop: { scope: "subscribe", tokenSha256: "0".repeat(64) } }),
+    );
+    const { document } = await store.read();
+    expect(Object.keys(document.projects ?? {})).toEqual(["web"]);
+    expect(document.tokens?.["laptop"]).toMatchObject({ scope: "subscribe" });
+    await store.write({ ...document, projects: { api: { sources: {}, routes: [] } } });
+    expect((await readdir(join(dir, "projects"))).toSorted()).toEqual(["api.json", "notes.txt"]);
+    const { tokens: _tokens, ...withoutTokens } = document;
+    await store.write({ ...withoutTokens, projects: {} });
+    expect(await readdir(dir)).not.toContain("tokens.json");
+    expect(await store.readOnly()).toBeUndefined();
+  });
+
+  it("says which file does not parse, and reads settings that are no object as none", async () => {
+    const dir = await directory();
+    await writeFile(join(dir, "briefkasten.json"), "{");
+    await expect(configDirectory(dir).read()).rejects.toThrow(`${join(dir, "briefkasten.json")}:`);
+    await writeFile(join(dir, "briefkasten.json"), "null");
+    await expect(configDirectory(dir).read()).rejects.toThrow("mode");
+    const gone = join(dir, "gone");
+    expect(await configDirectory(gone).readOnly()).toBe(`${gone} is read-only`);
+  });
+});
+
+describe("secrets", () => {
+  it("are values, environment variables or keys in the secret store", async () => {
+    const resolve = secretResolver(memorySecrets({ "web/gh": "kept" }), {
+      SET: "from-env",
+      EMPTY: "",
+    });
+    expect(await resolve("plain", "x")).toBe("plain");
+    expect(await resolve({ $env: "SET" }, "x")).toBe("from-env");
+    expect(await resolve({ $secret: "web/gh" }, "x")).toBe("kept");
+    await expect(resolve({ $env: "EMPTY" }, "here")).rejects.toThrow(
+      "here: the environment variable EMPTY is not set",
+    );
+    await expect(resolve({ $env: "NONE" }, "here")).rejects.toThrow("NONE is not set");
+    await expect(resolve({ $secret: "none" }, "here")).rejects.toThrow(
+      "here: no secret none in the secret store",
+    );
+    expect(secretKey("web", "gh")).toBe("web/gh");
+  });
+});
+
+describe("a document's config source", () => {
+  it("loads the settings and the one tenant, its secrets read", async () => {
+    const dir = await directory();
+    const path = join(dir, "briefkasten.config.json");
+    await writeFile(path, JSON.stringify(PERSONAL));
+    const source = documentConfigSource({
+      store: configFile(path),
+      secrets: memorySecrets(),
+      env: { GH_SECRET: "gh-secret", LAPTOP_TOKEN: "laptop" },
+    });
+    const loaded = await source.load();
+    expect(loaded.tenants[0]?.projects["web"]?.sources["gh"]?.secret).toBe("gh-secret");
+    expect((await source.settings()).mode).toBe("personal");
+    expect(await source.adapters()).toEqual([]);
+    expect(await source.readOnly()).toBeUndefined();
+  });
+
+  it("has no tenants of its own in multi mode", async () => {
+    const dir = await directory();
+    const path = join(dir, "briefkasten.config.json");
+    await writeFile(
+      path,
+      JSON.stringify({ mode: "multi", tokens: { root: { scope: "admin", token: "x" } } }),
+    );
+    expect(
+      (
+        await documentConfigSource({
+          store: configFile(path),
+          secrets: memorySecrets(),
+          env: {},
+        }).load()
+      ).tenants,
+    ).toEqual([]);
+  });
+
+  it("writes a change back, a new secret into the secret store, and drops a removed source's", async () => {
+    const dir = await directory();
+    const path = join(dir, "briefkasten.config.json");
+    await writeFile(path, JSON.stringify({ mode: "personal", projects: { web: {} } }));
+    const secrets = memorySecrets();
+    const source = documentConfigSource({ store: configFile(path), secrets, env: {} });
+    await source.apply("default", {
+      kind: "source.create",
+      project: "web",
+      source: "gh",
+      adapter: "github",
+      options: {},
+      secret: "s1",
+    });
+    expect(secrets.values).toEqual({ "web/gh": "s1" });
+    expect(JSON.parse(await readFile(path, "utf8")).projects.web.sources.gh).toEqual({
+      adapter: "github",
+      options: {},
+      secret: { $secret: "web/gh" },
+    });
+    await source.apply("default", {
+      kind: "source.update",
+      project: "web",
+      source: "gh",
+      options: { a: 1 },
+    });
+    await source.apply("default", {
+      kind: "source.update",
+      project: "web",
+      source: "gh",
+      secret: "s2",
+    });
+    expect(secrets.values).toEqual({ "web/gh": "s2" });
+    const token = {
+      scope: "subscribe" as const,
+      project: null,
+      filters: [],
+      tokenSha256: "0".repeat(64),
+      createdAt: "now",
+    };
+    await source.apply("default", { kind: "token.create", name: "laptop", token });
+    expect(JSON.parse(await readFile(path, "utf8")).tokens.laptop).toEqual(token);
+    await source.apply("default", { kind: "source.delete", project: "web", source: "gh" });
+    expect(secrets.values).toEqual({});
+    const ts = documentConfigSource({
+      store: configFile(join(dir, "briefkasten.config.ts")),
+      secrets,
+      env: {},
+    });
+    await expect(ts.apply("default", { kind: "project.create", project: "x" })).rejects.toThrow(
+      "is a TypeScript config",
+    );
+  });
+
+  it("reads the process's environment when given none", async () => {
+    const dir = await directory();
+    const path = join(dir, "briefkasten.config.json");
+    await writeFile(path, JSON.stringify({ mode: "single" }));
+    expect(
+      (await documentConfigSource({ store: configFile(path), secrets: memorySecrets() }).load())
+        .tenants,
+    ).toHaveLength(1);
+  });
+});

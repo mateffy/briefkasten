@@ -1,0 +1,211 @@
+import type { EventStore, StoredEvent, StreamItem } from "briefkasten";
+import { describe, expect, it } from "vitest";
+import { memoryStores } from "./memory";
+import { Fanout, openSession, streamEvent, type SessionDeps } from "./stream";
+
+function stored(id: string, more: Partial<StoredEvent> = {}): StoredEvent {
+  return {
+    id,
+    tenant: "t",
+    project: "web",
+    adapter: "echo",
+    source: "hook",
+    target: "a",
+    event: "ping",
+    at: "2026-12-03T10:00:00.000Z",
+    body: { n: 1 },
+    verification: { ok: true, method: "echo", reason: null },
+    held: false,
+    sizeBytes: 9,
+    headers: { "x-signature": "s" },
+    ...more,
+  };
+}
+
+function deps(
+  store: EventStore = memoryStores().events,
+  logs: string[] = [],
+): SessionDeps & { readonly delivered: (event: StoredEvent) => void; readonly counted: string[] } {
+  const counted: string[] = [];
+  return {
+    store,
+    fanout: new Fanout(),
+    now: () => Date.parse("2026-12-03T10:00:01.000Z"),
+    log: (line) => logs.push(line),
+    delivered: (event) => counted.push(event.id),
+    counted,
+  };
+}
+
+async function take(items: AsyncIterable<StreamItem>, count: number): Promise<StreamItem[]> {
+  const seen: StreamItem[] = [];
+  for await (const item of items) {
+    seen.push(item);
+    if (seen.length === count) {
+      break;
+    }
+  }
+  return seen;
+}
+
+describe("streamEvent", () => {
+  it("is the stored event without its headers, with its summary as it is when sent", () => {
+    expect(streamEvent(stored("e1", { test: true }))).toEqual({
+      id: "e1",
+      tenant: "t",
+      project: "web",
+      adapter: "echo",
+      source: "hook",
+      target: "a",
+      event: "ping",
+      at: "2026-12-03T10:00:00.000Z",
+      body: { n: 1 },
+      sizeBytes: 9,
+      verification: { ok: true, method: "echo", reason: null },
+      held: false,
+      test: true,
+      deliveries: { delivered: 0, failed: 0, pending: 0 },
+      latencyMs: null,
+    });
+    expect(streamEvent(stored("e2")).test).toBe(false);
+  });
+});
+
+describe("Fanout", () => {
+  it("hands an event to its tenant's sessions that want it, or one subscriber's, and ends a tenant's", () => {
+    const fanout = new Fanout();
+    const got: string[] = [];
+    let ended = 0;
+    const listener = (tenant: string, subscriber?: string) => ({
+      tenant,
+      ...(subscriber === undefined ? {} : { subscriber }),
+      wants: (event: { readonly target: string }) => event.target !== "skip",
+      push: (entry: { readonly event: StoredEvent; readonly redelivery: boolean }) =>
+        got.push(`${tenant}/${subscriber ?? "-"}:${entry.event.id}:${String(entry.redelivery)}`),
+      end: () => {
+        ended += 1;
+      },
+    });
+    fanout.add(listener("t", "a"));
+    const remove = fanout.add(listener("t"));
+    fanout.add(listener("u"));
+    expect(fanout.publish(stored("e1"))).toBe(2);
+    expect(fanout.publish(stored("e2"), { subscriber: "a", redelivery: true })).toBe(1);
+    expect(fanout.publish(stored("e3", { target: "skip" }))).toBe(0);
+    remove();
+    expect(fanout.size()).toBe(2);
+    fanout.closeTenant("t", "deleted");
+    expect(ended).toBe(1);
+    expect(got).toEqual(["t/a:e1:false", "t/-:e1:false", "t/a:e2:true"]);
+  });
+});
+
+describe("a session", () => {
+  it("reads the stored events after since, then the live ones, each once", async () => {
+    const store = memoryStores().events;
+    for (const id of ["a1", "a2", "a3"]) {
+      await store.append(stored(id));
+    }
+    const d = deps(store);
+    const session = openSession(d, { tenant: "t", allowed: () => true, filters: [], since: "a1" });
+    const reading = take(session.items, 3);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    d.fanout.publish(stored("a3"));
+    d.fanout.publish(stored("a4"));
+    const items = await reading;
+    expect(items.map((item) => (item.kind === "event" ? item.event.id : item.since))).toEqual([
+      "a2",
+      "a3",
+      "a4",
+    ]);
+    session.close();
+    expect(d.fanout.size()).toBe(0);
+  });
+
+  it("says when since is gone, reads the store in pages, and keeps to the project, filters and scope", async () => {
+    const store = memoryStores().events;
+    for (let index = 0; index < 205; index++) {
+      await store.append(
+        stored(`b${String(index).padStart(3, "0")}`, { project: index === 3 ? "api" : "web" }),
+      );
+    }
+    const d = deps(store);
+    const session = openSession(d, {
+      tenant: "t",
+      allowed: (event) => event.id !== "b004",
+      filters: ["web:**"],
+      project: "web",
+      since: "gone",
+    });
+    const items = await take(session.items, 204);
+    session.close();
+    expect(items[0]).toEqual({ kind: "gap", since: "gone" });
+    const ids = items.slice(1).map((item) => (item.kind === "event" ? item.event.id : ""));
+    expect(ids).toHaveLength(203);
+    expect(ids).not.toContain("b003");
+    expect(ids).not.toContain("b004");
+    expect(ids.at(-1)).toBe("b204");
+  });
+
+  it("records each delivery to a subscriber, a redelivery too, and logs a record that fails", async () => {
+    const store = memoryStores().events;
+    await store.append(stored("c1"));
+    const logs: string[] = [];
+    const d = deps(store, logs);
+    const session = openSession(d, {
+      tenant: "t",
+      subscriber: "laptop",
+      allowed: () => true,
+      filters: [],
+      since: "c0",
+    });
+    // A gap (c0 was never kept), c1 from the store, c1 again as a redelivery, then c2.
+    const reading = take(session.items, 4);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    d.fanout.publish(stored("c1"), { redelivery: true });
+    d.fanout.publish(stored("c1"));
+    d.fanout.publish(stored("c2"));
+    await reading;
+    session.close();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(d.counted).toEqual(["c1", "c1", "c2"]);
+    expect(
+      (await store.deliveries("t", "c1")).map(
+        (each) => `${each.attempt}:${String(each.redelivery)}:${String(each.latencyMs)}`,
+      ),
+    ).toEqual(["1:false:1000", "2:true:1000"]);
+    const broken: EventStore = {
+      ...store,
+      deliveries: () => Promise.reject(new Error("store down")),
+    };
+    const failing = deps(broken, logs);
+    const other = openSession(failing, {
+      tenant: "t",
+      subscriber: "laptop",
+      allowed: () => true,
+      filters: [],
+    });
+    const next = take(other.items, 1);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    failing.fanout.publish(stored("c3"));
+    await next;
+    other.close();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(logs).toEqual(["recording a delivery failed: store down"]);
+  });
+
+  it("ends when closed while it waits, and when its tenant's sessions are ended", async () => {
+    const d = deps();
+    const session = openSession(d, { tenant: "t", allowed: () => true, filters: [] });
+    const reading = take(session.items, 1);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(session.ended()).toBeUndefined();
+    d.fanout.closeTenant("t", "suspended");
+    expect(await reading).toEqual([]);
+    expect(session.ended()).toBe("suspended");
+    const closed = openSession(d, { tenant: "t", allowed: () => true, filters: [] });
+    closed.close();
+    expect(await take(closed.items, 1)).toEqual([]);
+    expect(closed.ended()).toBeUndefined();
+  });
+});

@@ -1,0 +1,134 @@
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
+import { describe, expect, it } from "vitest";
+import {
+  acceptTerms,
+  ask,
+  nodeDeps,
+  stopSignal,
+  type ProcessLike,
+  type Terminal,
+} from "./node-deps";
+
+function terminal(
+  tty: boolean,
+): Terminal & { readonly written: string[]; readonly input: PassThrough } {
+  const input = new PassThrough();
+  const written: string[] = [];
+  const sink = new PassThrough();
+  sink.on("data", (chunk: Buffer) => written.push(chunk.toString()));
+  return {
+    stdin: Object.assign(input, { isTTY: tty }),
+    stdout: sink,
+    stderr: sink,
+    written,
+    input,
+  };
+}
+
+interface FakeProcess extends ProcessLike {
+  emit(event: string): boolean;
+}
+
+function fakeProcess(): FakeProcess {
+  const emitter = new EventEmitter();
+  const process: FakeProcess = {
+    once: (event, listener) => emitter.once(event, listener),
+    emit: (event) => emitter.emit(event),
+    env: { A: "1" },
+    cwd: () => "/work",
+  };
+  return process;
+}
+
+describe("ask", () => {
+  it("asks only on a terminal", async () => {
+    expect(await ask(terminal(false), "Code: ")).toBeUndefined();
+    const tty = terminal(true);
+    const answer = ask(tty, "Code: ");
+    tty.input.write("XSU1-SI2A\n");
+    expect(await answer).toBe("XSU1-SI2A");
+  });
+});
+
+describe("stopSignal", () => {
+  it("aborts on SIGINT or SIGTERM", () => {
+    for (const name of ["SIGINT", "SIGTERM"]) {
+      const process = fakeProcess();
+      const signal = stopSignal(process);
+      expect(signal.aborted).toBe(false);
+      process.emit(name);
+      expect(signal.aborted).toBe(true);
+    }
+  });
+});
+
+describe("nodeDeps", () => {
+  it("wires the terminal, the process and the clock", async () => {
+    const tty = terminal(false);
+    const process = fakeProcess();
+    const deps = nodeDeps({
+      terminal: tty,
+      process,
+      openLocal: () => Promise.reject(new Error("unused")),
+      serveInstance: () => Promise.reject(new Error("unused")),
+      version: "1.0.0",
+    });
+    deps.io.out("out");
+    deps.io.err("err");
+    deps.io.exit(3);
+    expect(process.exitCode).toBe(3);
+    expect(await deps.io.prompt("q")).toBeUndefined();
+    expect(deps.env).toEqual({ A: "1" });
+    expect(deps.cwd).toBe("/work");
+    expect(deps.home).not.toBe("");
+    expect(deps.version).toBe("1.0.0");
+    expect(deps.now()).toBeGreaterThan(0);
+    await deps.sleep(1);
+    expect(deps.stopped()).toBe(deps.stopped());
+    const fetched = await deps.fetch(new Request("data:text/plain,hi"));
+    expect(await fetched.text()).toBe("hi");
+    const lines: string[] = [];
+    const reading = (async () => {
+      for await (const line of deps.lines()) {
+        lines.push(line);
+      }
+    })();
+    tty.input.end("a\nb\n");
+    await reading;
+    expect(lines).toEqual(["a", "b"]);
+    expect(tty.written.join("")).toBe("out\nerr\n");
+  });
+});
+
+describe("acceptTerms", () => {
+  it("reads one key in raw mode on a terminal, and puts the mode back", async () => {
+    const tty = terminal(true);
+    const modes: boolean[] = [];
+    const stdin = Object.assign(tty.input, {
+      isRaw: false,
+      setRawMode: (raw: boolean) => {
+        modes.push(raw);
+        return tty.input;
+      },
+    });
+    const answer = acceptTerms({ ...tty, stdin });
+    tty.input.write("q");
+    expect(await answer).toBe("quit");
+    expect(modes).toEqual([true, false]);
+    expect(tty.written.join("")).toContain("Press Enter to accept, Esc to quit");
+  });
+
+  it("asks nothing where keys cannot be read one by one", async () => {
+    expect(await acceptTerms(terminal(false))).toBe("no-terminal");
+    expect(
+      await nodeDeps({
+        terminal: terminal(false),
+        process: fakeProcess(),
+        openLocal: () => Promise.reject(new Error("none")),
+        serveInstance: () => Promise.reject(new Error("none")),
+        version: "0",
+      }).io.acceptTerms(),
+    ).toBe("no-terminal");
+  });
+});

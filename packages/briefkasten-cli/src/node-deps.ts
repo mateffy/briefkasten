@@ -1,0 +1,111 @@
+import { webSocketConnector } from "briefkasten";
+import { homedir } from "node:os";
+import { createInterface } from "node:readline";
+import type { Deps, OpenLocal, ServeInstance } from "./deps";
+import { readTermsKey, type TermsAnswer } from "./terms";
+
+/** The real world for the CLI: this process's terminal, environment, network and signals. */
+
+export interface Terminal {
+  readonly stdin: NodeJS.ReadableStream & {
+    readonly isTTY?: boolean;
+    readonly isRaw?: boolean;
+    /** A terminal's: reads key by key, with no line editing. */
+    setRawMode?: (raw: boolean) => unknown;
+  };
+  readonly stdout: NodeJS.WritableStream;
+  readonly stderr: NodeJS.WritableStream;
+}
+
+/** Asks one question on the terminal; nothing when standard input is not a terminal. */
+export async function ask(terminal: Terminal, question: string): Promise<string | undefined> {
+  if (terminal.stdin.isTTY !== true) {
+    return undefined;
+  }
+  const reader = createInterface({ input: terminal.stdin, output: terminal.stdout });
+  try {
+    return await new Promise<string>((resolve) => {
+      reader.question(question, resolve);
+    });
+  } finally {
+    reader.close();
+  }
+}
+
+/** The terms prompt on this terminal: one key in raw mode; none when it cannot read keys. */
+export function acceptTerms(terminal: Terminal): Promise<TermsAnswer> {
+  const { stdin } = terminal;
+  const setRawMode = stdin.setRawMode;
+  if (setRawMode === undefined) {
+    return Promise.resolve("no-terminal");
+  }
+  return readTermsKey(
+    {
+      isTTY: stdin.isTTY === true,
+      isRaw: stdin.isRaw === true,
+      setRawMode: (raw) => setRawMode.call(stdin, raw),
+      on: (event, listener) => stdin.on(event, listener),
+      off: (event, listener) => stdin.off(event, listener),
+      resume: () => stdin.resume(),
+      pause: () => stdin.pause(),
+    },
+    (text) => terminal.stdout.write(text),
+  );
+}
+
+/** The parts of the process the CLI uses. */
+export interface ProcessLike {
+  once(event: "SIGINT" | "SIGTERM", listener: () => void): unknown;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  cwd(): string;
+  exitCode?: number | string | null | undefined;
+}
+
+/** A signal aborted on SIGINT or SIGTERM. */
+export function stopSignal(process: Pick<ProcessLike, "once">): AbortSignal {
+  const controller = new AbortController();
+  const stop = (): void => {
+    controller.abort();
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  return controller.signal;
+}
+
+export function nodeDeps(options: {
+  readonly terminal: Terminal;
+  readonly process: ProcessLike;
+  readonly openLocal: OpenLocal;
+  readonly serveInstance: ServeInstance;
+  readonly version: string;
+}): Deps {
+  const { terminal, process } = options;
+  let signal: AbortSignal | undefined;
+  return {
+    io: {
+      out: (line) => terminal.stdout.write(`${line}\n`),
+      err: (line) => terminal.stderr.write(`${line}\n`),
+      prompt: (question) => ask(terminal, question),
+      acceptTerms: () => acceptTerms(terminal),
+      exit: (code) => {
+        process.exitCode = code;
+      },
+    },
+    env: process.env,
+    cwd: process.cwd(),
+    home: homedir(),
+    fetch: (request) => fetch(request),
+    connect: webSocketConnector(),
+    openLocal: options.openLocal,
+    serveInstance: options.serveInstance,
+    now: () => Date.now(),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    random: () => Math.random(),
+    stopped: () => {
+      signal ??= stopSignal(process);
+      return signal;
+    },
+    lines: () => createInterface({ input: terminal.stdin, crlfDelay: Infinity }),
+    version: options.version,
+  };
+}

@@ -1,0 +1,61 @@
+{
+  "name": "@briefkasten/adapter-linear",
+  "version": "0.1.1",
+  "description": "Linear adapter for briefkasten: Agent Session webhooks (HMAC-verified) as typed events",
+  "keywords": [
+    "adapter",
+    "agent-session",
+    "briefkasten",
+    "linear",
+    "typescript",
+    "webhooks"
+  ],
+  "homepage": "https://briefkasten.fabrik.computer",
+  "bugs": {
+    "url": "https://github.com/mateffy/briefkasten/issues"
+  },
+  "license": "MIT",
+  "author": "Lukas Mateffy",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mateffy/briefkasten.git",
+    "directory": "packages/briefkasten-adapter-linear"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs",
+      "default": "./dist/index.mjs"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "briefkasten": "workspace:*",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsdown": "^0.22.3",
+    "typescript": "^5.8.0",
+    "vitest": "^4.0.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

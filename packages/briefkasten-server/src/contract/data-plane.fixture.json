@@ -1,0 +1,582 @@
+{
+  "about": "The contract between briefkasten cloud (control plane) and a briefkasten multi instance (data plane). Byte-identical in both repositories; see docs/contract.md.",
+  "tenantHeader": "briefkasten-tenant",
+  "adminToken": "admin-token",
+  "testSigningKey": "MC4CAQAwBQYDK2VwBCIEIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+  "verifyKeys": {
+    "k1": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"
+  },
+  "hookUrl": "https://hooks.example.com/t/t_hyc93ahxacw4/hooks/acme-shop/ci",
+  "streamUrl": "https://hooks.example.com/t/t_hyc93ahxacw4/stream",
+  "exchanges": [
+    {
+      "name": "health",
+      "request": {
+        "method": "GET",
+        "path": "/health",
+        "tenant": null
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "ok": true
+        }
+      }
+    },
+    {
+      "name": "putConfig",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/tenants/t_hyc93ahxacw4/config",
+        "tenant": null,
+        "body": {
+          "config": {
+            "schema": 1,
+            "tenant": "t_hyc93ahxacw4",
+            "version": 7,
+            "issuedAt": "2026-12-03T09:00:00.000Z",
+            "status": "active",
+            "plan": "free",
+            "limits": {
+              "eventsPerMonth": 100000,
+              "sources": 20,
+              "subscribers": 10,
+              "retentionDays": 3,
+              "ratePerSourcePerMinute": 600,
+              "overLimit": "refuse"
+            },
+            "projects": [
+              {
+                "name": "acme-shop",
+                "sources": [
+                  {
+                    "name": "ci",
+                    "adapter": "generic",
+                    "options": {},
+                    "secret": "whsec_contract-secret"
+                  }
+                ],
+                "routes": [
+                  {
+                    "match": {
+                      "source": "ci"
+                    },
+                    "to": [
+                      "my-server"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "subscribers": [
+              {
+                "id": "sub_n40tvsev8daynxdc",
+                "name": "my-server",
+                "project": "acme-shop",
+                "tokenSha256": "02c523d192c9c5b21bf1dbabcb69045edee1756284781952400f9ef24ea15a4d",
+                "filters": []
+              }
+            ]
+          },
+          "signature": {
+            "alg": "Ed25519",
+            "keyId": "k1",
+            "value": "j79FB-oq1-whBh64whqHzJvxinos1s_ebPOXaC7yBOk-51Wx0LvzeFyp7JD_e0zgkQdlivTAgkKol5hbfs3bCQ"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "version": 7
+        }
+      }
+    },
+    {
+      "name": "putConfig.older",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/tenants/t_hyc93ahxacw4/config",
+        "tenant": null,
+        "body": {
+          "config": {
+            "schema": 1,
+            "tenant": "t_hyc93ahxacw4",
+            "version": 6,
+            "issuedAt": "2026-12-03T09:00:00.000Z",
+            "status": "active",
+            "plan": "free",
+            "limits": {
+              "eventsPerMonth": 100000,
+              "sources": 20,
+              "subscribers": 10,
+              "retentionDays": 3,
+              "ratePerSourcePerMinute": 600,
+              "overLimit": "refuse"
+            },
+            "projects": [
+              {
+                "name": "acme-shop",
+                "sources": [
+                  {
+                    "name": "ci",
+                    "adapter": "generic",
+                    "options": {},
+                    "secret": "whsec_contract-secret"
+                  }
+                ],
+                "routes": [
+                  {
+                    "match": {
+                      "source": "ci"
+                    },
+                    "to": [
+                      "my-server"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "subscribers": [
+              {
+                "id": "sub_n40tvsev8daynxdc",
+                "name": "my-server",
+                "project": "acme-shop",
+                "tokenSha256": "02c523d192c9c5b21bf1dbabcb69045edee1756284781952400f9ef24ea15a4d",
+                "filters": []
+              }
+            ]
+          },
+          "signature": {
+            "alg": "Ed25519",
+            "keyId": "k1",
+            "value": "342kVizfeyoUj3eYlDdGacE39MXvqIrCRCSztjLjkTxNp5M0Bfol4DNCgL_PJAI_mnTHoXs_Q3HXzkiUuAY_Bw"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "version": 7
+        }
+      }
+    },
+    {
+      "name": "putConfig.badSignature",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/tenants/t_hyc93ahxacw4/config",
+        "tenant": null,
+        "body": {
+          "config": {
+            "schema": 1,
+            "tenant": "t_hyc93ahxacw4",
+            "version": 9,
+            "issuedAt": "2026-12-03T09:00:00.000Z",
+            "status": "active",
+            "plan": "pro",
+            "limits": {
+              "eventsPerMonth": 100000,
+              "sources": 20,
+              "subscribers": 10,
+              "retentionDays": 3,
+              "ratePerSourcePerMinute": 600,
+              "overLimit": "refuse"
+            },
+            "projects": [
+              {
+                "name": "acme-shop",
+                "sources": [
+                  {
+                    "name": "ci",
+                    "adapter": "generic",
+                    "options": {},
+                    "secret": "whsec_contract-secret"
+                  }
+                ],
+                "routes": [
+                  {
+                    "match": {
+                      "source": "ci"
+                    },
+                    "to": [
+                      "my-server"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "subscribers": [
+              {
+                "id": "sub_n40tvsev8daynxdc",
+                "name": "my-server",
+                "project": "acme-shop",
+                "tokenSha256": "02c523d192c9c5b21bf1dbabcb69045edee1756284781952400f9ef24ea15a4d",
+                "filters": []
+              }
+            ]
+          },
+          "signature": {
+            "alg": "Ed25519",
+            "keyId": "k1",
+            "value": "j79FB-oq1-whBh64whqHzJvxinos1s_ebPOXaC7yBOk-51Wx0LvzeFyp7JD_e0zgkQdlivTAgkKol5hbfs3bCQ"
+          }
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": {
+            "code": "bad_signature",
+            "message": "the config's signature does not verify"
+          }
+        }
+      }
+    },
+    {
+      "name": "testEvent",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/projects/acme-shop/sources/ci/test",
+        "tenant": "t_hyc93ahxacw4",
+        "body": {
+          "event": "cron.ran"
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "event": {
+            "id": "01a23b592e3002020202020202020202",
+            "project": "acme-shop",
+            "adapter": "generic",
+            "source": "ci",
+            "event": "cron.ran",
+            "target": "nightly-backup",
+            "at": "2026-12-03T10:00:30.000Z",
+            "sizeBytes": 90,
+            "verification": {
+              "ok": true,
+              "method": "generic",
+              "reason": null
+            },
+            "held": false,
+            "test": true,
+            "deliveries": {
+              "delivered": 0,
+              "failed": 0,
+              "pending": 1
+            },
+            "latencyMs": null
+          }
+        }
+      }
+    },
+    {
+      "name": "testEvent.unknownSource",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/projects/acme-shop/sources/nope/test",
+        "tenant": "t_hyc93ahxacw4",
+        "body": {}
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "error": {
+            "code": "not_found",
+            "message": "no source nope in project acme-shop"
+          }
+        }
+      }
+    },
+    {
+      "name": "listEvents",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/events?project=acme-shop&limit=50",
+        "tenant": "t_hyc93ahxacw4"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "events": [
+            {
+              "id": "01a23b592e3003030303030303030303",
+              "project": "acme-shop",
+              "adapter": "generic",
+              "source": "ci",
+              "event": "deploy.finished",
+              "target": "acme/shop:production",
+              "at": "2026-12-03T10:00:30.000Z",
+              "sizeBytes": 22,
+              "verification": {
+                "ok": true,
+                "method": "generic",
+                "reason": null
+              },
+              "held": false,
+              "test": false,
+              "deliveries": {
+                "delivered": 0,
+                "failed": 0,
+                "pending": 1
+              },
+              "latencyMs": null
+            },
+            {
+              "id": "01a23b592e3002020202020202020202",
+              "project": "acme-shop",
+              "adapter": "generic",
+              "source": "ci",
+              "event": "cron.ran",
+              "target": "nightly-backup",
+              "at": "2026-12-03T10:00:30.000Z",
+              "sizeBytes": 90,
+              "verification": {
+                "ok": true,
+                "method": "generic",
+                "reason": null
+              },
+              "held": false,
+              "test": true,
+              "deliveries": {
+                "delivered": 0,
+                "failed": 0,
+                "pending": 1
+              },
+              "latencyMs": null
+            }
+          ],
+          "next": null
+        }
+      }
+    },
+    {
+      "name": "getEvent",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/events/01a23b592e3002020202020202020202",
+        "tenant": "t_hyc93ahxacw4"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": "01a23b592e3002020202020202020202",
+          "project": "acme-shop",
+          "adapter": "generic",
+          "source": "ci",
+          "event": "cron.ran",
+          "target": "nightly-backup",
+          "at": "2026-12-03T10:00:30.000Z",
+          "sizeBytes": 90,
+          "verification": {
+            "ok": true,
+            "method": "generic",
+            "reason": null
+          },
+          "held": false,
+          "test": true,
+          "deliveries": {
+            "delivered": 0,
+            "failed": 0,
+            "pending": 1
+          },
+          "latencyMs": null,
+          "headers": {
+            "content-type": "application/json",
+            "user-agent": "curl/8.11.0",
+            "x-briefkasten-event": "cron.ran",
+            "x-briefkasten-target": "nightly-backup"
+          },
+          "body": {
+            "job": "nightly-backup",
+            "status": "ok",
+            "bytes": 48211904,
+            "ranAt": "2026-12-03T10:00:30.000Z"
+          },
+          "deliveryLog": []
+        }
+      }
+    },
+    {
+      "name": "getEvent.missing",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/events/nope",
+        "tenant": "t_hyc93ahxacw4"
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "error": {
+            "code": "not_found",
+            "message": "no event nope"
+          }
+        }
+      }
+    },
+    {
+      "name": "redeliver",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/events/01a23b592e3002020202020202020202/redeliver",
+        "tenant": "t_hyc93ahxacw4",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "queued": 0
+        }
+      }
+    },
+    {
+      "name": "stream",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/stream?since=01a23b592e3002020202020202020202&project=acme-shop",
+        "tenant": "t_hyc93ahxacw4",
+        "accept": "text/event-stream"
+      },
+      "response": {
+        "status": 200,
+        "body": "id: 01a23b592e3003030303030303030303\nevent: event\ndata: {\"id\":\"01a23b592e3003030303030303030303\",\"tenant\":\"t_hyc93ahxacw4\",\"project\":\"acme-shop\",\"adapter\":\"generic\",\"source\":\"ci\",\"target\":\"acme/shop:production\",\"event\":\"deploy.finished\",\"at\":\"2026-12-03T10:00:30.000Z\",\"body\":{\"status\":\"succeeded\"},\"sizeBytes\":22,\"verification\":{\"ok\":true,\"method\":\"generic\",\"reason\":null},\"held\":false,\"test\":false,\"deliveries\":{\"delivered\":0,\"failed\":0,\"pending\":0},\"latencyMs\":null}\n\n"
+      }
+    },
+    {
+      "name": "usage",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/tenants/usage?from=2026-12-01T00%3A00%3A00.000Z&to=2026-12-04T00%3A00%3A00.000Z&by=day%2Csource&tenant=t_hyc93ahxacw4",
+        "tenant": null
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "from": "2026-12-01T00:00:00.000Z",
+          "to": "2026-12-04T00:00:00.000Z",
+          "by": [
+            "day",
+            "source"
+          ],
+          "rows": [
+            {
+              "tenant": "t_hyc93ahxacw4",
+              "bucket": "2026-12-03",
+              "source": "ci",
+              "events": 2,
+              "verificationFailures": 0,
+              "deliveries": 0,
+              "deliveryFailures": 0,
+              "rateLimited": 0,
+              "bytes": 112,
+              "latencyP50Ms": null,
+              "latencyP95Ms": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "putConfig.suspended",
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/tenants/t_hyc93ahxacw4/config",
+        "tenant": null,
+        "body": {
+          "config": {
+            "schema": 1,
+            "tenant": "t_hyc93ahxacw4",
+            "version": 8,
+            "issuedAt": "2026-12-03T09:00:00.000Z",
+            "status": "suspended",
+            "plan": "free",
+            "limits": {
+              "eventsPerMonth": 100000,
+              "sources": 20,
+              "subscribers": 10,
+              "retentionDays": 3,
+              "ratePerSourcePerMinute": 600,
+              "overLimit": "refuse"
+            },
+            "projects": [
+              {
+                "name": "acme-shop",
+                "sources": [
+                  {
+                    "name": "ci",
+                    "adapter": "generic",
+                    "options": {},
+                    "secret": "whsec_contract-secret"
+                  }
+                ],
+                "routes": [
+                  {
+                    "match": {
+                      "source": "ci"
+                    },
+                    "to": [
+                      "my-server"
+                    ]
+                  }
+                ]
+              }
+            ],
+            "subscribers": [
+              {
+                "id": "sub_n40tvsev8daynxdc",
+                "name": "my-server",
+                "project": "acme-shop",
+                "tokenSha256": "02c523d192c9c5b21bf1dbabcb69045edee1756284781952400f9ef24ea15a4d",
+                "filters": []
+              }
+            ]
+          },
+          "signature": {
+            "alg": "Ed25519",
+            "keyId": "k1",
+            "value": "iWyhnr1ER3Y5bj_u9n0XANlApCUaq7e4kvM0BOQVd4Fp-D6kkrCn45R3zrNn8mxlelBvKu5e-Y6qfaaTQIRsAQ"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "version": 8
+        }
+      }
+    },
+    {
+      "name": "deleteTenant",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/tenants/t_hyc93ahxacw4",
+        "tenant": null
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "deleted": true
+        }
+      }
+    },
+    {
+      "name": "deleteTenant.missing",
+      "request": {
+        "method": "DELETE",
+        "path": "/api/v1/tenants/t_hyc93ahxacw4",
+        "tenant": null
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "error": {
+            "code": "not_found",
+            "message": "no tenant t_hyc93ahxacw4"
+          }
+        }
+      }
+    }
+  ]
+}
