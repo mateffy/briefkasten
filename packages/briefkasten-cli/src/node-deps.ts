@@ -53,6 +53,19 @@ export function acceptTerms(terminal: Terminal): Promise<TermsAnswer> {
   );
 }
 
+/** Waits `ms`, or until `abort` aborts. */
+export function pause(ms: number, abort?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      abort?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    abort?.addEventListener("abort", done);
+  });
+}
+
 /** The parts of the process the CLI uses. */
 export interface ProcessLike {
   once(event: "SIGINT" | "SIGTERM", listener: () => void): unknown;
@@ -99,7 +112,8 @@ export function nodeDeps(options: {
     openLocal: options.openLocal,
     serveInstance: options.serveInstance,
     now: () => Date.now(),
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    sleep: (ms, abort) => pause(ms, abort),
+    timeout: (ms) => AbortSignal.timeout(ms),
     random: () => Math.random(),
     stopped: () => {
       signal ??= stopSignal(process);

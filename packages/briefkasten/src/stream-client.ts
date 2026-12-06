@@ -163,6 +163,8 @@ export interface StreamOptions {
   readonly pingMs?: number | undefined;
   /** A connection failed or was refused; the stream tries again. */
   readonly onError?: ((error: unknown) => void) | undefined;
+  /** A connection is open (the gateway has the session); called on every (re)connect. */
+  readonly onOpen?: (() => void) | undefined;
 }
 
 const DELAY_MS = 1000;
@@ -264,6 +266,7 @@ export async function* streamItems(options: StreamOptions): AsyncGenerator<Strea
       return;
     }
     delay = first;
+    options.onOpen?.();
     yield* readSse(response.body, signal);
   }
 
@@ -280,6 +283,7 @@ export async function* streamItems(options: StreamOptions): AsyncGenerator<Strea
       return;
     }
     delay = first;
+    options.onOpen?.();
     const stop = (): void => {
       socket.close();
     };

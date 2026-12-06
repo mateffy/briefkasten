@@ -1,37 +1,8 @@
-import { describe, expect, expectTypeOf, it } from "vitest";
-import type { BriefkastenEvent } from "./events";
-import { addressPattern, matchesPattern, type BodyOf, type TablesOf } from "./patterns";
+import { describe, expectTypeOf, it } from "vitest";
+import type { BodyOf, TablesOf } from "./patterns";
 import { acme, acmeEvents } from "./test/sdk";
 
-const EVENT: BriefkastenEvent = {
-  id: "e1",
-  tenant: "default",
-  project: "acme-shop",
-  adapter: "github",
-  source: "gh",
-  target: "acme/shop:pull:42",
-  event: "pull_request.opened",
-  at: "2026-12-04T12:00:00Z",
-  body: {},
-};
-
 describe("patterns", () => {
-  it("expand source:event to the full address; a full address stays as it is", () => {
-    expect(addressPattern("gh:pull_request.*")).toBe("*:*:gh:**:pull_request.*");
-    expect(addressPattern("acme-shop:github:*:**:push")).toBe("acme-shop:github:*:**:push");
-  });
-
-  it("match source:event, the full address, and any of several", () => {
-    expect(matchesPattern("gh:pull_request.opened", EVENT)).toBe(true);
-    expect(matchesPattern("gh:pull_request.*", EVENT)).toBe(true);
-    expect(matchesPattern("*:pull_request.closed", EVENT)).toBe(false);
-    expect(matchesPattern("acme-shop:github:gh:acme/shop:pull:42:pull_request.opened", EVENT)).toBe(
-      true,
-    );
-    expect(matchesPattern(["gh:push", "acme-shop:github:**"], EVENT)).toBe(true);
-    expect(matchesPattern(["gh:push"], EVENT)).toBe(false);
-  });
-
   it("type a known source's events by their name, with or without the action", () => {
     const tables = { shop: acmeEvents } as const;
     type Tables = typeof tables;

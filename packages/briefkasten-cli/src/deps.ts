@@ -61,7 +61,10 @@ export interface Deps {
   readonly openLocal: OpenLocal;
   readonly serveInstance: ServeInstance;
   readonly now: () => number;
-  readonly sleep: (ms: number) => Promise<void>;
+  /** Waits; resolves early when `signal` aborts. */
+  readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+  /** A signal that aborts after this long, and keeps no process alive meanwhile (`--timeout`). */
+  readonly timeout: (ms: number) => AbortSignal;
   /** A number in [0, 1), for simulated traffic (`send --random`). */
   readonly random: () => number;
   /** Resolves when the person asks the process to stop (Ctrl-C, SIGTERM). */

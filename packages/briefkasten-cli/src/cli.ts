@@ -3,6 +3,7 @@ import type { CommandDef } from "citty";
 import { actionCommand } from "./action-command";
 import { billingCommand } from "./billing";
 import { GROUPS, USAGE, WHOAMI } from "./catalog";
+import { commandsCommand } from "./commands";
 import { withConnection } from "./connect";
 import type { Deps } from "./deps";
 import { eventsCommand } from "./events";
@@ -63,7 +64,7 @@ function openapiCommand(deps: Deps): CommandDef {
 }
 
 export function buildCli(deps: Deps): CommandDef {
-  return cliCommand({
+  const root: CommandDef = cliCommand({
     meta: {
       name: "briefkasten",
       version: deps.version,
@@ -91,6 +92,8 @@ export function buildCli(deps: Deps): CommandDef {
       send: sendCommand(deps),
       run: runCommand(deps),
       action: actionCommand(deps),
+      commands: commandsCommand(deps, () => root),
     },
   });
+  return root;
 }

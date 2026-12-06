@@ -10,15 +10,24 @@ export function codeOf(error: unknown): string {
 }
 
 /**
- * Runs a command's work; a failure is printed (`error: …`, or `{ "error": { code, message } }`
- * with `--json`) and the process ends with exit code 1, never with a stack trace.
+ * Runs a command's work; a failure is printed (`error: …`, or `{ "error": { code, message,
+ * details? } }` with `--json`) and the process ends with exit code 1, never with a stack trace.
  */
 export async function guarded(io: Io, json: boolean, work: () => Promise<void>): Promise<void> {
   try {
     await work();
   } catch (error) {
     if (json) {
-      io.out(JSON.stringify({ error: { code: codeOf(error), message: messageOf(error) } }));
+      const details = error instanceof BriefkastenError ? error.details : undefined;
+      io.out(
+        JSON.stringify({
+          error: {
+            code: codeOf(error),
+            message: messageOf(error),
+            ...(details === undefined ? {} : { details }),
+          },
+        }),
+      );
     } else {
       io.err(`error: ${messageOf(error)}`);
     }

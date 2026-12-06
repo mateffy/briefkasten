@@ -14,6 +14,7 @@ import { withConnection } from "./connect";
 import { buildersOf } from "./deliveries";
 import type { Deps } from "./deps";
 import { TARGET_ARGS, cliCommand, optionsOf, paramsOf, repeated, targetFlags, text } from "./ops";
+import { countOf, durationOf } from "./values";
 import { guarded } from "./output";
 
 /**
@@ -27,29 +28,6 @@ import { guarded } from "./output";
  * again, so it is `--secret` there. `source test` is the other way: the gateway injects a sample
  * itself, no secret needed (what the dashboard and the MCP tools use).
  */
-
-const UNITS: Readonly<Record<string, number>> = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 };
-
-/** `5s`, `500ms`, `2m`, `1h`: milliseconds. */
-export function durationOf(given: string): number {
-  const match = /^(\d+(?:\.\d+)?)(ms|s|m|h)$/.exec(given.trim());
-  const unit = match === null ? undefined : UNITS[String(match[2])];
-  if (match === null || unit === undefined || Number(match[1]) <= 0) {
-    throw new Error(`--every takes a duration such as 5s, 500ms or 2m, not ${given}`);
-  }
-  return Number(match[1]) * unit;
-}
-
-function countOf(given: string | undefined): number | undefined {
-  if (given === undefined) {
-    return undefined;
-  }
-  const count = Number(given);
-  if (!Number.isInteger(count) || count < 1) {
-    throw new Error(`--count takes a whole number of deliveries, not ${given}`);
-  }
-  return count;
-}
 
 interface Plan {
   readonly source: SourceView;
@@ -119,8 +97,10 @@ export function sendCommand(deps: Deps): CommandDef {
         const project = text(record, "project") ?? DEFAULT_PROJECT;
         const name = stringField(record, "source");
         const every = text(record, "every");
-        const pause = every === undefined ? undefined : durationOf(every);
-        const count = countOf(text(record, "count")) ?? (pause === undefined ? 1 : undefined);
+        const pause = every === undefined ? undefined : durationOf(every, "every");
+        const count =
+          countOf(text(record, "count"), "count", "deliveries") ??
+          (pause === undefined ? 1 : undefined);
         const values = optionsOf(repeated(rawArgs, "set"), "set");
         const plan = await withConnection(deps, targetFlags(record), async (connection) => {
           const { sources } = await connection.caller.call("sources.list", { project });

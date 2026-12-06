@@ -2,7 +2,7 @@ import { github } from "@briefkasten/adapter-github";
 import { briefkasten } from "briefkasten";
 import { runCommand } from "citty";
 import { describe, expect, it } from "vitest";
-import { durationOf, sendCommand } from "./send-command";
+import { sendCommand } from "./send-command";
 import { harness, json, on, type Harness } from "./test-kit";
 
 const SECRET = "whsec_github";
@@ -179,7 +179,7 @@ describe("briefkasten send", () => {
       [["--secret", SECRET, "--project", "other"], "no source gh in project other"],
       [
         ["--secret", SECRET, "--every", "soon"],
-        "--every takes a duration such as 5s, 500ms or 2m, not soon",
+        "--every takes a duration such as 30s, 500ms, 10m, 2h or 1d, not soon",
       ],
       [["--secret", SECRET, "--count", "0"], "--count takes a whole number of deliveries, not 0"],
       [["--secret", SECRET, "--set", "novalue"], "--set takes key=value, not novalue"],
@@ -207,15 +207,5 @@ describe("briefkasten send", () => {
     expect(h.io.err).toEqual([
       "error: the CLI cannot build gitlab deliveries (it can: generic, github, linear, nightwatch, posthog, sentry)",
     ]);
-  });
-});
-
-describe("durationOf", () => {
-  it("reads milliseconds, seconds, minutes and hours", () => {
-    expect(durationOf("500ms")).toBe(500);
-    expect(durationOf("1.5s")).toBe(1500);
-    expect(durationOf("2m")).toBe(120_000);
-    expect(durationOf("1h")).toBe(3_600_000);
-    expect(() => durationOf("0s")).toThrow("--every");
   });
 });

@@ -16,10 +16,18 @@ describe("output", () => {
     await guarded(deps.io, true, () =>
       Promise.reject(new BriefkastenError("not_found", "no project x")),
     );
+    await guarded(deps.io, true, () =>
+      Promise.reject(new BriefkastenError("bad_request", "no match", { attemptsLeft: 2 })),
+    );
+    await guarded(deps.io, true, () => Promise.reject(new Error("plain")));
     await guarded(deps.io, false, () => Promise.resolve());
     expect(io.err).toEqual(["error: broken"]);
     expect(io.out).toEqual([
       JSON.stringify({ error: { code: "not_found", message: "no project x" } }),
+      JSON.stringify({
+        error: { code: "bad_request", message: "no match", details: { attemptsLeft: 2 } },
+      }),
+      JSON.stringify({ error: { code: "error", message: "plain" } }),
     ]);
     expect(io.exitCode).toBe(1);
   });

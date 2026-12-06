@@ -70,13 +70,57 @@ describe("createBriefkastenClient", () => {
         ),
     ]);
     const client = createBriefkastenClient({ url: "http://gw/", token: "bk_1", project: "app" });
-    expect(await take(client.listen("app:**", "*:github:**"), 1)).toEqual(["e1"]);
+    expect(await take(client.listen("app:*:**", "*:github:**"), 1)).toEqual(["e1"]);
     const url = new URL(seen[0]?.url ?? "");
     expect(url.pathname).toBe("/api/v1/stream");
-    expect(url.searchParams.getAll("filter")).toEqual(["app:**", "*:github:**"]);
+    expect(url.searchParams.getAll("filter")).toEqual(["app:*:**", "*:github:**"]);
     expect(url.searchParams.get("project")).toBe("app");
     expect(seen[0]?.headers.get("authorization")).toBe("Bearer bk_1");
     expect(seen[0]?.headers.get("last-event-id")).toBeNull();
+  });
+
+  it("sends a short source:event filter as the full address and matches it the same", async () => {
+    const seen = gateway([
+      () =>
+        Promise.resolve(
+          sse([
+            encodeSse({ kind: "event", event: { ...event("e0"), event: "issues" } }),
+            encodeSse({ kind: "event", event: event("e1") }),
+          ]),
+        ),
+    ]);
+    const client = createBriefkastenClient({ url: "http://gw", token: "t" });
+    expect(await take(client.listen("gh:push"), 1)).toEqual(["e1"]);
+    expect(new URL(seen[0]?.url ?? "").searchParams.getAll("filter")).toEqual(["*:*:gh:**:push"]);
+  });
+
+  it("uses the given fetch and pause, and says when each connection opens", async () => {
+    const requests: string[] = [];
+    const pauses: number[] = [];
+    let opens = 0;
+    const answers = [
+      sse([encodeSse({ kind: "event", event: event("e1") })]),
+      sse([encodeSse({ kind: "event", event: event("e2") })]),
+    ];
+    const client = createBriefkastenClient({
+      url: "http://gw",
+      token: "t",
+      fetch: (request) => {
+        requests.push(request.url);
+        return Promise.resolve(answers.shift() ?? new Response(null, { status: 401 }));
+      },
+      sleep: (ms) => {
+        pauses.push(ms);
+        return Promise.resolve();
+      },
+      onOpen: () => {
+        opens += 1;
+      },
+    });
+    expect(await take(client.listen(), 2)).toEqual(["e1", "e2"]);
+    expect(requests).toEqual(["http://gw/api/v1/stream", "http://gw/api/v1/stream"]);
+    expect(pauses).toEqual([1000]);
+    expect(opens).toBe(2);
   });
 
   it("reconnects after a pause and resumes after the last event", async () => {

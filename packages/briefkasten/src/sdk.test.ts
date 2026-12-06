@@ -249,7 +249,7 @@ describe("app.run", () => {
     expect(ran.toSorted()).toEqual(["e1", "on"]);
     expect(seen[0]?.token).toBe("Bearer sub-token");
     const filters = new URL(seen[0]?.url ?? "").searchParams.getAll("filter");
-    expect(filters).toEqual(["app:**", "*:fake:**"]);
+    expect(filters).toEqual(["*:*:app:**:**", "*:fake:**"]);
     expect(seen[0]?.url.startsWith("http://gw.example/api/v1/stream")).toBe(true);
   });
 

@@ -60,6 +60,8 @@ export interface Harness {
   /** Lines the MCP server reads. */
   readonly input: string[];
   readonly sockets: FakeSockets;
+  /** The `--timeout` signals the code asked for: abort one to make its time run out. */
+  readonly timeouts: { readonly ms: number; readonly controller: AbortController }[];
 }
 
 /** The fake local gateway: checks each answer against the operation's schema, as a real one would. */
@@ -100,6 +102,7 @@ export async function harness(env: Record<string, string | undefined> = {}): Pro
   const served: Harness["served"] = { options: [], closed: 0 };
   const clock = { now: 1_000_000, draws: 0 };
   const input: string[] = [];
+  const timeouts: Harness["timeouts"] = [];
   const instance: ServedInstance = {
     main: { port: 3000, host: "127.0.0.1" },
     webhooks: { port: 8443, host: "::" },
@@ -167,6 +170,11 @@ export async function harness(env: Record<string, string | undefined> = {}): Pro
       clock.now += ms;
       return Promise.resolve();
     },
+    timeout: (ms) => {
+      const controller = new AbortController();
+      timeouts.push({ ms, controller });
+      return controller.signal;
+    },
     // A fixed sequence, so random traffic is the same in every run.
     random: () => {
       clock.draws += 1;
@@ -180,7 +188,20 @@ export async function harness(env: Record<string, string | undefined> = {}): Pro
     },
     version: "9.9.9",
   };
-  return { deps, io, requests, dir, routes, local, served, abort, clock, input, sockets };
+  return {
+    deps,
+    io,
+    requests,
+    dir,
+    routes,
+    local,
+    served,
+    abort,
+    clock,
+    input,
+    sockets,
+    timeouts,
+  };
 }
 
 /** A `whoami` answer: a signed-in manager of tenant `default` on a self-hosted instance. */

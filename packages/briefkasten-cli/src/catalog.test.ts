@@ -1,9 +1,10 @@
+import { runCommand } from "citty";
 import { describe, expect, it } from "vitest";
 import { EVENTS, GROUPS, USAGE, WHOAMI } from "./catalog";
 import { printer } from "./print";
 import type { Io } from "./deps";
-import type { OpSpec } from "./ops";
-import { whoami } from "./test-kit";
+import { opCommand, type OpSpec } from "./ops";
+import { harness, whoami } from "./test-kit";
 
 function capture(): { readonly io: Io; readonly lines: string[] } {
   const lines: string[] = [];
@@ -157,7 +158,7 @@ describe("the human output", () => {
       })[0],
     ).toBe("subscriber token ci (project acme-shop)");
     expect(show(spec("token", "create"), { ...manager, token: "bk_pat_1" })).toEqual([
-      "management token deploy",
+      "management token deploy (read, write)",
       "  bk_pat_1",
       "  The token is shown only now: store it where its client reads it.",
     ]);
@@ -277,5 +278,36 @@ describe("the human output", () => {
       "The terms changed since you accepted them: https://a.example/legal/terms (2026-12-04) and https://a.example/legal/privacy (2026-12-04).",
       "Accept them in the dashboard; until then everything works as before.",
     ]);
+  });
+});
+
+describe("token create", () => {
+  it("gives a management token the scopes --scope names, checked against the API's list", async () => {
+    const { deps, io, local } = await harness({ BRIEFKASTEN_URL: "local" });
+    local.answer = (_id, input) => ({
+      id: "tok_1",
+      kind: "management",
+      name: "ci",
+      scopes: Reflect.get(Object(input), "scopes"),
+      createdAt: "t",
+      token: "bk_pat_1",
+    });
+    const create = opCommand(deps, spec("token", "create"));
+    await runCommand(create, {
+      rawArgs: ["--name", "ci", "--kind", "management", "--scope", "read", "--scope=write,billing"],
+    });
+    expect(local.calls.at(-1)?.input).toEqual({
+      kind: "management",
+      name: "ci",
+      scopes: ["read", "write", "billing"],
+    });
+    expect(io.out[0]).toBe("management token ci (read, write, billing)");
+    await runCommand(create, {
+      rawArgs: ["--name", "ci", "--kind", "management", "--scope", "admin"],
+    });
+    expect(io.err.at(-1)).toMatch(
+      /^error: scopes\.0: Invalid option: expected one of "read"\|"write"\|"billing"/,
+    );
+    expect(local.calls).toHaveLength(1);
   });
 });

@@ -3,13 +3,7 @@ import { BriefkastenError } from "./errors";
 import { messageOf } from "./messages";
 import type { BriefkastenEvent } from "./events";
 import { Handlers, type AnyHandler, type Handler, type HandlerContext } from "./handlers";
-import {
-  addressPattern,
-  type BodyOf,
-  type NoTables,
-  type Pattern,
-  type SourceTables,
-} from "./patterns";
+import type { BodyOf, NoTables, Pattern, SourceTables } from "./patterns";
 import type { SocketConnector, StreamTransport } from "./stream-client";
 
 /**
@@ -118,7 +112,7 @@ export function connect<Tables extends SourceTables = NoTables>(
     // Handlers are registered right after `connect()` returns: the first event waits for them.
     await Promise.resolve();
     try {
-      for await (const event of client.listen(...(options.filters ?? []).map(addressPattern))) {
+      for await (const event of client.listen(...(options.filters ?? []))) {
         await handlers.run(event, {
           context: context(event),
           retry: NO_RETRY,

@@ -133,7 +133,7 @@ describe("a session", () => {
     const session = openSession(d, {
       tenant: "t",
       allowed: (event) => event.id !== "b004",
-      filters: ["web:**"],
+      filters: ["web:**:**"],
       project: "web",
       since: "gone",
     });

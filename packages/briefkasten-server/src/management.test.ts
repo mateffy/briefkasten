@@ -654,6 +654,20 @@ describe("tokens", () => {
       scopes: ["manage"],
       token: expect.stringMatching(/^bk_pat_/),
     });
+    await expect(
+      self.gateway.call(
+        "tokens.create",
+        { kind: "management", name: "reader", scopes: ["read"] },
+        MANAGER,
+      ),
+    ).rejects.toThrow("give no scopes, or read and write");
+    await expect(
+      self.gateway.call(
+        "tokens.create",
+        { kind: "management", name: "ci", scopes: ["read", "write"] },
+        MANAGER,
+      ),
+    ).rejects.toThrow("a token named ci exists");
     const all = await self.gateway.call("tokens.list", {}, MANAGER);
     expect(all.tokens.map((each) => `${each.kind}:${each.id}`)).toEqual([
       "management:admin",

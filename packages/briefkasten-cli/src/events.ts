@@ -1,9 +1,7 @@
 import {
-  matchesFilters,
+  createBriefkastenClient,
   recordOf,
-  STREAM_PATH,
   STREAM_TRANSPORTS,
-  streamItems,
   type BriefkastenEvent,
   type StreamTransport,
 } from "briefkasten";
@@ -16,8 +14,8 @@ import { guarded } from "./output";
 
 /**
  * `briefkasten events`: the history (an `events.list` call), or with `--follow` new events as
- * they arrive: a remote target's stream (`/api/v1/stream`, SSE or with `--transport websocket` a
- * WebSocket, reconnected with backoff), or on the local target the history read again every
+ * they arrive: a remote target's stream, read with the SDK's client like `listen` (SSE or with
+ * `--transport websocket` a WebSocket, reconnected with backoff), or on the local target the history read again every
  * second (there is no running gateway to stream from).
  */
 
@@ -64,30 +62,22 @@ async function followRemote(
   options: FollowOptions,
   signal: AbortSignal,
 ): Promise<void> {
-  const stream = new URL(`${url}${STREAM_PATH}`);
   const filter = followFilter(options);
-  if (filter !== undefined) {
-    stream.searchParams.set("filter", filter);
-  }
-  if (options.project !== undefined) {
-    stream.searchParams.set("project", options.project);
-  }
-  const items = streamItems({
-    url: stream.toString(),
+  const client = createBriefkastenClient({
+    url,
     token: await connection.token(),
-    transport: options.transport,
     signal,
     fetch: deps.fetch,
     connect: deps.connect,
     sleep: deps.sleep,
+    ...(options.project === undefined ? {} : { project: options.project }),
+    ...(options.transport === undefined ? {} : { transport: options.transport }),
+    onGap: (since) => {
+      deps.io.err(`(events after ${since} were missed: the gateway no longer had them)`);
+    },
   });
-  for await (const item of items) {
-    if (item.kind === "gap") {
-      deps.io.err(`(events after ${item.since} were missed: the gateway no longer had them)`);
-    } else if (filter === undefined || matchesFilters([filter], item.event)) {
-      // Filtered here too, for a target whose stream does not filter.
-      deps.io.out(options.json ? JSON.stringify(item.event) : eventLine(item.event));
-    }
+  for await (const event of client.listen(...(filter === undefined ? [] : [filter]))) {
+    deps.io.out(options.json ? JSON.stringify(event) : eventLine(event));
   }
 }
 

@@ -1,4 +1,4 @@
-import { DEFAULT_PROJECT, type EventSummary, type SourceView } from "briefkasten";
+import { DEFAULT_PROJECT, ManagementScope, type EventSummary, type SourceView } from "briefkasten";
 import type { Io } from "./deps";
 import type { Field, OpSpec } from "./ops";
 import { TENANT_GROUP } from "./catalog-tenants";
@@ -205,7 +205,13 @@ export const GROUPS = {
           {
             arg: "filter",
             field: "filters",
-            description: "An address glob (repeatable)",
+            description: "A subscriber's pattern (repeatable): source:event or the full address",
+            kind: "list",
+          },
+          {
+            arg: "scope",
+            field: "scopes",
+            description: `A management token's scope (repeatable): ${ManagementScope.options.join(", ")}; default read`,
             kind: "list",
           },
         ],
@@ -218,7 +224,7 @@ export const GROUPS = {
             io.out(`  ${output.token}`);
             io.out(`  connects out to ${output.streamUrl}`);
           } else {
-            io.out(`management token ${output.name}`);
+            io.out(`management token ${output.name} (${output.scopes.join(", ")})`);
             io.out(`  ${output.token}`);
           }
           io.out("  The token is shown only now: store it where its client reads it.");

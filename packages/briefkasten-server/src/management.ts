@@ -280,6 +280,15 @@ export function createHandlers(deps: ManagementDeps): Handlers {
         projectOf(tenant, context, project);
       }
       const subscriber = input.kind === "subscriber";
+      // A management token here reads and writes everything: a narrower one would be a promise
+      // this instance does not keep.
+      const scopes = input.scopes ?? ["read", "write"];
+      if (!scopes.includes("read") || !scopes.includes("write")) {
+        throw new BriefkastenError(
+          "bad_request",
+          "this instance's management tokens read and write everything: give no scopes, or read and write",
+        );
+      }
       const { limits } = tenant;
       const subscribers = Object.values(tenant.tokens).filter(
         (token) => token.scope === "subscribe",

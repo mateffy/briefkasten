@@ -86,6 +86,9 @@ or a tenant that was suspended or deleted, ends the connection with a `Briefkast
 `on()` and `filters` take a glob over `source:event`, or over the full address
 `project:adapter:source:target:event`. `*` matches within one part, `**` across parts:
 `github:push`, `github:pull_request.*`, `*:issue.created`, `acme-shop:github:*:acme/shop:**`.
+A pattern of exactly two parts is `source:event`. The same patterns work everywhere: in
+`createBriefkastenClient`'s `listen`, a gateway's stream, a subscriber token's filters and the
+CLI's `--filter` (`addressPattern` says what one means, `matchesFilters` matches).
 With a known source, `event.body` is typed by the event's name.
 
 ## Sending webhooks

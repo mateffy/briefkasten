@@ -1,7 +1,7 @@
 import type { ActionCaller } from "./adapter";
-import type { BriefkastenEvent } from "./events";
+import { matchesPattern, type BriefkastenEvent } from "./events";
 import { messageOf } from "./messages";
-import { matchesPattern, type AnyBody, type TypedEvent } from "./patterns";
+import type { AnyBody, TypedEvent } from "./patterns";
 
 /**
  * The handlers an embedded app and a client register with `on(pattern, handler)`, and how an

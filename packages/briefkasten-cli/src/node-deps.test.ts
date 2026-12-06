@@ -5,6 +5,7 @@ import {
   acceptTerms,
   ask,
   nodeDeps,
+  pause,
   stopSignal,
   type ProcessLike,
   type Terminal,
@@ -63,6 +64,16 @@ describe("stopSignal", () => {
   });
 });
 
+describe("pause", () => {
+  it("waits, or ends early when aborted", async () => {
+    await pause(1);
+    const stop = new AbortController();
+    const waiting = pause(60_000, stop.signal);
+    stop.abort();
+    await waiting;
+  });
+});
+
 describe("nodeDeps", () => {
   it("wires the terminal, the process and the clock", async () => {
     const tty = terminal(false);
@@ -85,6 +96,8 @@ describe("nodeDeps", () => {
     expect(deps.version).toBe("1.0.0");
     expect(deps.now()).toBeGreaterThan(0);
     await deps.sleep(1);
+    expect(deps.timeout(60_000).aborted).toBe(false);
+    expect(deps.random()).toBeLessThan(1);
     expect(deps.stopped()).toBe(deps.stopped());
     const fetched = await deps.fetch(new Request("data:text/plain,hi"));
     expect(await fetched.text()).toBe("hi");

@@ -6,6 +6,7 @@ import { op, type Method, type Operation } from "./api-operation";
 import {
   AdapterView,
   Deleted,
+  ManagementScope,
   Options,
   UsageQuery,
   EventDetail,
@@ -209,11 +210,20 @@ export const API = {
           .max(50)
           .optional()
           .describe("A subscriber's address globs (default: everything in its scope)"),
+        scopes: z
+          .array(ManagementScope)
+          .min(1)
+          .optional()
+          .describe("A management token's scopes (default: read)"),
       })
       .refine(
         (input) =>
           input.kind === "subscriber" || (input.project == null && input.filters === undefined),
         "a management token has no project or filters",
+      )
+      .refine(
+        (input) => input.kind === "management" || input.scopes === undefined,
+        "a subscriber token has no scopes",
       ),
     output: TokenWithSecret,
   }),

@@ -37,6 +37,13 @@ export const AdapterView = z.object({
 export type AdapterView = z.infer<typeof AdapterView>;
 
 /**
+ * What a management token may do on the hosted service: `read` the config and the events, `write`
+ * (change them), `billing`. A self-hosted instance's management token does everything.
+ */
+export const ManagementScope = z.enum(["read", "write", "billing"]);
+export type ManagementScope = z.infer<typeof ManagementScope>;
+
+/**
  * A token, by its kind: a `management` token changes the config (the CLI, CI, an agent), a
  * `subscriber` token connects out and receives events. Only its hash is kept; `id` is what revokes
  * it (on a self-hosted instance its name). The hosted service also answers `prefix`, `lastUsedAt`

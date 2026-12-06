@@ -109,6 +109,7 @@ describe("streamItems over SSE", () => {
           ]),
         ),
     ]);
+    let opens = 0;
     const items = await take(
       {
         url: "http://gw/api/v1/stream",
@@ -116,10 +117,14 @@ describe("streamItems over SSE", () => {
         since: "e0",
         fetch: gateway.fetch,
         sleep: noSleep,
+        onOpen: () => {
+          opens += 1;
+        },
       },
       3,
     );
     expect(ids(items)).toEqual(["e1", "gap:e1", "e2"]);
+    expect(opens).toBe(2);
     expect(gateway.seen.map((request) => request.headers.get("last-event-id"))).toEqual([
       "e0",
       "e1",
@@ -261,6 +266,7 @@ describe("streamItems over a WebSocket", () => {
       const next = sockets.shift();
       return next === undefined ? Promise.reject(new Error("no more")) : Promise.resolve(next);
     };
+    let opens = 0;
     const items = await take(
       {
         url: "https://gw/t/acme/stream?project=p",
@@ -268,10 +274,14 @@ describe("streamItems over a WebSocket", () => {
         transport: "websocket",
         connect,
         sleep: noSleep,
+        onOpen: () => {
+          opens += 1;
+        },
       },
       3,
     );
     expect(ids(items)).toEqual(["e1", "gap:e1", "e2"]);
+    expect(opens).toBe(2);
     expect(opened).toEqual([
       ["wss://gw/t/acme/stream?project=p", ["briefkasten.v1", "bearer.tok"]],
       ["wss://gw/t/acme/stream?project=p&since=e1", ["briefkasten.v1", "bearer.tok"]],

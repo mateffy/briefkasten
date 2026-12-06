@@ -23,7 +23,20 @@ briefkasten init --mode personal --public-url https://hooks.example.com
 briefkasten server --port 8080
 ```
 
-`briefkasten --help` lists every command.
+From a script or an agent, without a terminal: sign in in two steps, and wait for one event.
+
+```bash
+briefkasten login you@example.com --no-wait --json   # mails a code; the sign-in waits for it
+briefkasten login --code XSU1-SI2A --json            # finishes it (add --accept-terms for a new account)
+briefkasten listen --since 10m --once --timeout 30m \
+  --filter 'github:pull_request.closed'               # replays, then waits; exit 124 on timeout
+```
+
+`listen` prints the events on standard output and its status lines (`ready`, `gap`, `error`,
+`timeout`) on standard error.
+
+`briefkasten --help` lists every command; `briefkasten commands --json` lists them with their
+flags, for machines.
 
 Docs: <https://briefkasten.fabrik.computer/docs/cli>
 

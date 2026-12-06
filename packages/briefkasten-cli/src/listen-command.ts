@@ -1,20 +1,50 @@
 import {
+  BriefkastenError,
   createBriefkastenClient,
   loadConfigFile,
+  messageOf,
   recordOf,
   runForEvent,
   type BriefkastenEvent,
   type ConfigDocument,
 } from "briefkasten";
 import type { CommandDef } from "citty";
-import { credentialsOf, givenToken, tokenSource, type TargetFlags } from "./connect";
+import {
+  credentialsOf,
+  givenToken,
+  tokenSource,
+  withConnection,
+  type TargetFlags,
+} from "./connect";
 import type { Deps } from "./deps";
 import { eventLine, transportOf } from "./events";
 import { TARGET_ARGS, targetFlags, text, cliCommand } from "./ops";
 import { guarded } from "./output";
 import { resolveTarget } from "./targets";
+import { countOf, durationOf, sinceOf, type Since } from "./values";
 
-/** `briefkasten listen`: streams events, printing them or running a command for each. */
+/**
+ * `briefkasten listen`: streams events, printing them or running a command for each. It can
+ * start in the past (`--since`), stop after some events (`--once`, `--count`) or after a while
+ * (`--timeout`, exit 124), and says on standard error once it is connected, so a caller knows
+ * from when on nothing is missed.
+ *
+ * Standard output carries only the events (one JSON object per line, or one text line each).
+ * Standard error carries the status lines: with the JSON format each is a JSON object with a
+ * `type` (`ready`, `gap`, `error`, `timeout`), with the text format a `briefkasten: …` line.
+ */
+
+/** The exit code of a listener whose `--timeout` ran out, as `timeout(1)` has it. */
+export const TIMED_OUT = 124;
+
+/**
+ * The `since` that replays everything a gateway keeps: an id no gateway has, which it answers
+ * with a gap (no news here) and then its oldest event on.
+ */
+export const BEFORE_EVERYTHING = "0";
+
+/** How many events one page of the history holds, when `--since` looks for a moment. */
+const PAGE = 200;
 
 /** The one subscribe token a config gives as a value. */
 export function documentToken(document: ConfigDocument): string | undefined {
@@ -51,20 +81,147 @@ export async function streamEndpoint(
   };
 }
 
+/**
+ * The event id a stream resumes after, so it starts at `--since`: the id given, or for a moment
+ * the newest event before it in the target's history (`events.list`, newest first). When the
+ * whole history is newer, it replays everything kept.
+ */
+export async function startOf(deps: Deps, flags: TargetFlags, since: Since): Promise<string> {
+  if (since.kind === "id") {
+    return since.id;
+  }
+  try {
+    return await withConnection(deps, flags, async ({ caller }) => {
+      let before: string | undefined;
+      for (;;) {
+        const page = await caller.call("events.list", {
+          limit: PAGE,
+          ...(before === undefined ? {} : { before }),
+        });
+        const older = page.events.find((event) => Date.parse(event.at) < since.at);
+        if (older !== undefined) {
+          return older.id;
+        }
+        if (page.next === null) {
+          return BEFORE_EVERYTHING;
+        }
+        before = page.next;
+      }
+    });
+  } catch (error) {
+    if (
+      error instanceof BriefkastenError &&
+      (error.code === "unauthorized" || error.code === "forbidden")
+    ) {
+      throw new Error(
+        `--since with a time reads the event history, which needs a sign-in or a management token (${error.message}); with a subscriber token, pass an event id`,
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+}
+
+export interface ListenOptions {
+  readonly url: string;
+  readonly token: string | undefined;
+  readonly filters: readonly string[];
+  readonly project?: string | undefined;
+  readonly transport?: ReturnType<typeof transportOf>;
+  /** The event id to resume after. */
+  readonly since?: string | undefined;
+  /** Stop after this many events. */
+  readonly count?: number | undefined;
+  /** Stop after this long, with exit code 124. */
+  readonly timeoutMs?: number | undefined;
+  readonly exec?: string | undefined;
+  /** Text lines instead of JSON. */
+  readonly plain: boolean;
+}
+
+/** Streams events until the count is reached, the time runs out, or the person stops it. */
+export async function listen(deps: Deps, options: ListenOptions): Promise<void> {
+  const notice: Notice = (type, words, fields = {}) => {
+    deps.io.err(options.plain ? `briefkasten: ${words}` : JSON.stringify({ type, ...fields }));
+  };
+  const timer = options.timeoutMs === undefined ? undefined : deps.timeout(options.timeoutMs);
+  const signal = timer === undefined ? deps.stopped() : AbortSignal.any([deps.stopped(), timer]);
+  let ready = false;
+  const client = createBriefkastenClient({
+    url: options.url,
+    token: options.token,
+    signal,
+    fetch: deps.fetch,
+    connect: deps.connect,
+    sleep: deps.sleep,
+    ...(options.project === undefined ? {} : { project: options.project }),
+    ...(options.transport === undefined ? {} : { transport: options.transport }),
+    ...(options.since === undefined ? {} : { since: options.since }),
+    onOpen: () => {
+      if (!ready) {
+        ready = true;
+        notice("ready", `listening on ${options.url}`, { url: options.url });
+      }
+    },
+    onGap: (since) => {
+      if (since !== BEFORE_EVERYTHING) {
+        notice("gap", `events after ${since} were missed: the gateway no longer had them`, {
+          since,
+        });
+      }
+    },
+    onError: (error) => {
+      notice("error", `the stream failed (${messageOf(error)}); trying again`, {
+        message: messageOf(error),
+      });
+    },
+  });
+  let seen = 0;
+  for await (const event of client.listen(...options.filters)) {
+    await handle(deps, event, options, notice);
+    seen += 1;
+    if (options.count !== undefined && seen >= options.count) {
+      return;
+    }
+  }
+  if (timer?.aborted === true) {
+    notice("timeout", `no more events within --timeout (${String(seen)} seen)`, { seen });
+    deps.io.exit(TIMED_OUT);
+  }
+}
+
 export function listenCommand(deps: Deps): CommandDef {
   return cliCommand({
-    meta: { name: "listen", description: "Stream events (or run a command for each)" },
+    meta: {
+      name: "listen",
+      description:
+        "Stream events (or run a command for each). Events go to stdout; status lines (ready, gap, error, timeout) to stderr",
+    },
     args: {
       ...TARGET_ARGS,
       filter: {
         type: "string",
-        description: "Address globs, comma-separated (project:adapter:source:target:event)",
+        description:
+          "Patterns, comma-separated: source:event (github:pull_request.*) or the full address project:adapter:source:target:event",
       },
       project: { type: "string", description: "Only this project's events" },
-      format: { type: "string", description: "json (default) or text" },
+      format: {
+        type: "string",
+        description: "json (default: one event per line, JSON status lines on stderr) or text",
+      },
       server: { type: "string", description: "The gateway's URL (overrides the target's)" },
       exec: { type: "string", description: "A shell command to run per event (BRIEFKASTEN_* env)" },
-      once: { type: "boolean", description: "Stop after the first event" },
+      since: {
+        type: "string",
+        description:
+          "Start in the past: after an event id, a duration back (10m, 2h) or a time (ISO 8601); then live, with no gap",
+      },
+      once: { type: "boolean", description: "Stop after the first event (--count 1)" },
+      count: { type: "string", description: "Stop after this many events" },
+      timeout: {
+        type: "string",
+        description: "Stop after this long (30s, 10m, 2h) with exit code 124",
+      },
       transport: {
         type: "string",
         description: "sse (default), websocket, or auto (a WebSocket, else SSE)",
@@ -73,50 +230,64 @@ export function listenCommand(deps: Deps): CommandDef {
     run: async ({ args }) => {
       const record = recordOf(args);
       await guarded(deps.io, false, async () => {
-        const endpoint = await streamEndpoint(deps, targetFlags(record), text(record, "server"));
+        const flags = targetFlags(record);
+        const endpoint = await streamEndpoint(deps, flags, text(record, "server"));
         if (endpoint.token === undefined) {
           throw new Error("no token: pass --token, set BRIEFKASTEN_TOKEN, or sign in");
         }
-        const project = text(record, "project");
-        const transport = transportOf(text(record, "transport"));
-        const client = createBriefkastenClient({
+        const counted = countOf(text(record, "count"), "count", "events");
+        if (record["once"] === true && counted !== undefined && counted !== 1) {
+          throw new Error("--once is --count 1: give one of them");
+        }
+        const timeout = text(record, "timeout");
+        const since = text(record, "since");
+        await listen(deps, {
           url: endpoint.url,
           token: endpoint.token,
-          signal: deps.stopped(),
-          connect: deps.connect,
-          ...(project === undefined ? {} : { project }),
-          ...(transport === undefined ? {} : { transport }),
+          filters: (text(record, "filter") ?? "")
+            .split(",")
+            .map((each) => each.trim())
+            .filter((each) => each !== ""),
+          project: text(record, "project"),
+          transport: transportOf(text(record, "transport")),
+          since:
+            since === undefined
+              ? undefined
+              : await startOf(deps, flags, sinceOf(since, deps.now())),
+          count: counted ?? (record["once"] === true ? 1 : undefined),
+          timeoutMs: timeout === undefined ? undefined : durationOf(timeout, "timeout"),
+          exec: text(record, "exec"),
+          plain: text(record, "format") === "text",
         });
-        const filters = (text(record, "filter") ?? "")
-          .split(",")
-          .map((each) => each.trim())
-          .filter((each) => each !== "");
-        const command = text(record, "exec");
-        for await (const event of client.listen(...filters)) {
-          await handle(deps, event, command, text(record, "format") === "text");
-          if (record["once"] === true) {
-            return;
-          }
-        }
       });
     },
   });
 }
 
+/** Says how a command run for an event went, as a status line. */
+type Notice = (type: string, words: string, fields?: Record<string, unknown>) => void;
+
 async function handle(
   deps: Deps,
   event: BriefkastenEvent,
-  command: string | undefined,
-  plain: boolean,
+  options: Pick<ListenOptions, "exec" | "plain">,
+  notice: Notice,
 ): Promise<void> {
+  const command = options.exec;
   if (command === undefined) {
-    deps.io.out(plain ? eventLine(event) : JSON.stringify(event));
+    deps.io.out(options.plain ? eventLine(event) : JSON.stringify(event));
     return;
   }
   const result = await runForEvent(command, event);
-  deps.io.err(
-    result.ok
-      ? `briefkasten: ran "${command}" for ${event.event} (exit 0)`
-      : `briefkasten: "${command}" failed (exit ${result.exitCode}) for ${event.event}: ${result.stderr || result.stdout}`,
-  );
+  const fields = { event: event.id, name: event.event, exitCode: result.exitCode };
+  if (result.ok) {
+    notice("exec", `ran "${command}" for ${event.event} (exit 0)`, fields);
+  } else {
+    const output = result.stderr || result.stdout;
+    notice(
+      "exec",
+      `"${command}" failed (exit ${String(result.exitCode)}) for ${event.event}: ${output}`,
+      { ...fields, output },
+    );
+  }
 }

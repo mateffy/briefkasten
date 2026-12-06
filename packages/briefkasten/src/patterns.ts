@@ -1,30 +1,6 @@
 import type { z } from "zod";
 import type { AdapterBinding, EventsTable } from "./adapter";
 import type { BriefkastenEvent } from "./events";
-import { compileFilter } from "./glob";
-
-/**
- * The patterns `on()` and a client's `filters` take: a glob over `source:event`
- * (`github:pull_request.*`), or over the full address `project:adapter:source:target:event`
- * (`acme-shop:github:*:acme/shop:**`). `*` matches within one part, `**` across parts.
- *
- * A short pattern is the full address with any project, adapter and target; one function expands
- * it, so a handler's pattern and a filter sent to a gateway mean the same.
- */
-export function addressPattern(pattern: string): string {
-  const parts = pattern.split(":");
-  return parts.length === 2 ? `*:*:${String(parts[0])}:**:${String(parts[1])}` : pattern;
-}
-
-/** Whether an event matches a pattern, or any of several. */
-export function matchesPattern(
-  pattern: string | readonly string[],
-  event: BriefkastenEvent,
-): boolean {
-  const address = `${event.project}:${event.adapter}:${event.source}:${event.target}:${event.event}`;
-  const patterns = typeof pattern === "string" ? [pattern] : pattern;
-  return patterns.some((each) => compileFilter(addressPattern(each)).test(address));
-}
 
 // ──────────────────────────────────────────────────────────────
 // Types: the body a pattern's events carry

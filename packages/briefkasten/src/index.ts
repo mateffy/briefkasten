@@ -80,7 +80,13 @@ export type {
 } from "./document";
 export { BriefkastenError, ConfigError, ERROR_STATUS, apiErrorOf, zodErrorSummary } from "./errors";
 export type { ErrorCode } from "./errors";
-export { BriefkastenEvent, eventAddress, matchesFilters } from "./events";
+export {
+  BriefkastenEvent,
+  addressPattern,
+  eventAddress,
+  matchesFilters,
+  matchesPattern,
+} from "./events";
 export { compileFilter, compileFilters, matchesAny } from "./glob";
 export { routeMatches, routesSend, tokenAllows } from "./routing";
 export type { RoutedEvent } from "./routing";
@@ -126,7 +132,6 @@ export type {
 export { connect } from "./inbox";
 export type { ConnectOptions, Inbox } from "./inbox";
 export type { Handler, HandlerContext, RetryOptions } from "./handlers";
-export { addressPattern, matchesPattern } from "./patterns";
 export type {
   AnyBody,
   BodyOf,

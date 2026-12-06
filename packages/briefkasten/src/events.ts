@@ -42,8 +42,30 @@ export function eventAddress(
   return `${event.project}:${event.adapter}:${event.source}:${event.target}:${event.event}`;
 }
 
-/** Whether an event's address matches any of the globs; no globs match everything. */
-export function matchesFilters(filters: readonly string[], event: BriefkastenEvent): boolean {
+/**
+ * The full address glob a pattern means. A pattern is a glob over `source:event`
+ * (`github:pull_request.*`) or over the whole address `project:adapter:source:target:event`
+ * (`acme-shop:github:*:**`); `*` matches within one part, `**` across parts. A short pattern
+ * (exactly two parts) is the full address with any project, adapter and target. Every filter
+ * (a client's, a stream's, a token's, a handler's) is read through this one function, so a
+ * pattern means the same everywhere.
+ */
+export function addressPattern(pattern: string): string {
+  const parts = pattern.split(":");
+  return parts.length === 2 ? `*:*:${String(parts[0])}:**:${String(parts[1])}` : pattern;
+}
+
+/** Whether an event's address matches a pattern, or any of several (short or full). */
+export function matchesPattern(
+  pattern: string | readonly string[],
+  event: BriefkastenEvent,
+): boolean {
   const address = eventAddress(event);
-  return filters.length === 0 || filters.some((filter) => compileFilter(filter).test(address));
+  const patterns = typeof pattern === "string" ? [pattern] : pattern;
+  return patterns.some((each) => compileFilter(addressPattern(each)).test(address));
+}
+
+/** Whether an event matches any of the filters (short or full patterns); no filters match everything. */
+export function matchesFilters(filters: readonly string[], event: BriefkastenEvent): boolean {
+  return filters.length === 0 || matchesPattern(filters, event);
 }

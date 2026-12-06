@@ -36,6 +36,20 @@ describe("READERS", () => {
       READERS["tokens.create"].readInput({ kind: "management", name: "ci", project: "web" })
         .success,
     ).toBe(false);
+    const scoped = READERS["tokens.create"].readInput({
+      kind: "management",
+      name: "ci",
+      scopes: ["read", "write"],
+    });
+    expect(scoped.success && scoped.data.scopes).toEqual(["read", "write"]);
+    expect(
+      READERS["tokens.create"].readInput({ kind: "management", name: "ci", scopes: ["admin"] })
+        .success,
+    ).toBe(false);
+    expect(
+      READERS["tokens.create"].readInput({ kind: "subscriber", name: "ci", scopes: ["read"] })
+        .success,
+    ).toBe(false);
     const usage24 = READERS["tenants.usage"].readInput({ by: "hour", tenant: "t_hyc93ahxacw4" });
     expect(usage24.success && usage24.data).toEqual({ by: ["hour"], tenant: "t_hyc93ahxacw4" });
     const sources = READERS["sources.list"].readInput({});

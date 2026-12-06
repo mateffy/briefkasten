@@ -1,16 +1,19 @@
-import { matchesFilters, type BriefkastenEvent } from "./events";
+import { addressPattern, matchesFilters, type BriefkastenEvent } from "./events";
 import { STREAM_PATH } from "./protocol";
 import { streamItems, type SocketConnector, type StreamTransport } from "./stream-client";
 
 export interface BriefkastenClient {
-  /** The events whose address matches any filter (all when none), resumed after each reconnect. */
+  /**
+   * The events that match any filter (all when none), resumed after each reconnect. A filter is a
+   * short `source:event` pattern or a full address glob (`addressPattern`).
+   */
   listen(...filters: readonly string[]): AsyncIterable<BriefkastenEvent>;
 }
 
 export interface ClientOptions {
   readonly url: string;
-  /** A subscriber (or manage) token. */
-  readonly token: string;
+  /** A subscriber (or manage) token; none for a gateway that streams without one. */
+  readonly token?: string | undefined;
   /** Only this project's events. */
   readonly project?: string;
   /** `sse` (default) or `websocket`. */
@@ -27,6 +30,15 @@ export interface ClientOptions {
   readonly onError?: (error: unknown) => void;
   /** Opens a WebSocket; the platform's `WebSocket` by default. */
   readonly connect?: SocketConnector | undefined;
+  /** Sends the stream's HTTP requests; the platform's `fetch` by default. */
+  readonly fetch?: ((request: Request) => Promise<Response>) | undefined;
+  /** Waits between reconnects; resolves early when `signal` aborts. */
+  readonly sleep?: ((ms: number, signal?: AbortSignal) => Promise<void>) | undefined;
+  /**
+   * A connection is open: the gateway has the session, so every event from now on reaches it.
+   * Called on every (re)connect.
+   */
+  readonly onOpen?: (() => void) | undefined;
 }
 
 /**
@@ -36,7 +48,9 @@ export interface ClientOptions {
  */
 export function createBriefkastenClient(options: ClientOptions): BriefkastenClient {
   return {
-    async *listen(...filters) {
+    async *listen(...given) {
+      // Sent as full addresses, so every gateway reads them alike.
+      const filters = given.map(addressPattern);
       const url = new URL(`${options.url.replace(/\/+$/, "")}${STREAM_PATH}`);
       for (const filter of filters) {
         url.searchParams.append("filter", filter);
@@ -53,6 +67,9 @@ export function createBriefkastenClient(options: ClientOptions): BriefkastenClie
         delayMs: options.reconnectDelayMs,
         onError: options.onError,
         connect: options.connect,
+        fetch: options.fetch,
+        sleep: options.sleep,
+        onOpen: options.onOpen,
       });
       for await (const item of items) {
         if (item.kind === "gap") {
