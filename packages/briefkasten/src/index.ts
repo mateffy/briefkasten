@@ -15,6 +15,7 @@ export type {
   NoOptions,
   OptionsSchema,
   SampleContext,
+  SecretDescriptor,
   SampleDelivery,
   StartContext,
   WebhookResult,
@@ -50,7 +51,6 @@ export {
   randomBytes,
   randomToken,
   sha256Hex,
-  sourceSecret,
   toBase64Url,
   toHex,
   userCode,
@@ -141,8 +141,10 @@ export type {
   TablesOf,
   TypedEvent,
 } from "./patterns";
-export { builtSample, randomFields, send, setPath, withValues } from "./send";
+export * from "./spec";
+export { builtSample, flattenBuilders, randomFields, send, setPath, withValues } from "./send";
 export type {
+  BuilderTree,
   DeliveryBuilder,
   DeliveryFields,
   SendOptions,
@@ -150,6 +152,17 @@ export type {
   WebhookDelivery,
 } from "./send";
 export { keptHeaders, readBody } from "./delivery";
+export {
+  DEFAULT_GRACE_SECONDS,
+  MAX_GRACE_SECONDS,
+  MIN_SECRET_LENGTH,
+  liveSecrets,
+  newSecret,
+  rotatedSecrets,
+  secretsOf,
+  signingSecret,
+} from "./secrets";
+export type { SecretFormat, SecretInput, SourceSecret, StoredSecret } from "./secrets";
 export type {
   AdapterIdsOf,
   BindingsOf,

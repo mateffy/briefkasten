@@ -4,7 +4,6 @@
  * https://briefkasten.fabrik.computer/docs/self-hosting list the steps.
  */
 export { Directory, TenantObject } from "./objects";
-export { BUNDLED, bundledAdapters } from "./adapters";
 export { INSTANCE, OBJECT_HEADER } from "./tenant";
 export { createWorker } from "./worker";
 export type { WorkerHandler, WorkerOptions } from "./worker";

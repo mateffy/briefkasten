@@ -1,11 +1,12 @@
 import {
   builtSample,
+  signerOf,
   type AdapterSample,
   type DeliveryBuilder,
   type DeliveryFields,
   type WebhookDelivery,
 } from "briefkasten";
-import { createHmac } from "node:crypto";
+import { githubPreset } from "./preset";
 
 /**
  * GitHub's deliveries, typed: a builder per event makes a realistic payload, with the fields a
@@ -26,22 +27,15 @@ const DEFAULTS = {
   author: "octocat",
 };
 
-/** Signs a payload as GitHub does: HMAC-SHA256 of the raw body, hex, in `x-hub-signature-256`. */
+const sign = signerOf(githubPreset.spec);
+
+/**
+ * Signs a payload as GitHub does (the preset's signer: HMAC-SHA256 of the raw body, hex, in
+ * `x-hub-signature-256`, with the delivery's id in `x-github-delivery`).
+ */
 function signer(header: string): WebhookDelivery["sign"] {
-  return (payload, context) => {
-    const body = JSON.stringify(payload);
-    const signature = createHmac("sha256", context.secret).update(body).digest("hex");
-    return {
-      headers: {
-        "content-type": "application/json",
-        "user-agent": "GitHub-Hookshot/7c3a1f2",
-        "x-github-event": header,
-        "x-github-delivery": context.id,
-        "x-hub-signature-256": `sha256=${signature}`,
-      },
-      body,
-    };
-  };
+  return (payload, context) =>
+    sign(payload, context, { "user-agent": "GitHub-Hookshot/7c3a1f2", "x-github-event": header });
 }
 
 function delivery(

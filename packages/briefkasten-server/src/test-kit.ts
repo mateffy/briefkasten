@@ -1,3 +1,4 @@
+import { adapterRegistry } from "@briefkasten/presets";
 import {
   applyMutation,
   parseDocument,
@@ -5,7 +6,6 @@ import {
   sha256Hex,
   tenantOfDesired,
   type Adapter,
-  type AdapterRegistry,
   type ConfigSource,
   type Limits,
   type Mailer,
@@ -38,8 +38,9 @@ export function countingRandom(): (size: number) => Uint8Array {
 export const EchoOptions = z.object({ label: z.string().optional() });
 
 /**
- * The `echo` adapter: a delivery is verified by `x-signature` equal to the source's secret, and
- * its JSON body `{ event, target, body }` (or a list of them) becomes the events. `x-status` makes
+ * The `echo` adapter: a delivery is verified by `x-signature` equal to one of the source's
+ * secrets, and its JSON body `{ event, target, body, dedupe? }` (or a list of them) becomes the
+ * events. `x-status` makes
  * it answer that status instead; `x-throw` makes it throw. Its start records each call.
  */
 export function echoAdapter(started: string[] = []): Adapter<z.infer<typeof EchoOptions>> {
@@ -54,7 +55,13 @@ export function echoAdapter(started: string[] = []): Adapter<z.infer<typeof Echo
         title: "A ping",
         delivery: (context) => ({
           headers: { "content-type": "application/json", "x-signature": context.secret },
-          body: JSON.stringify({ event: "ping", target: "sample", body: { n: 1, id: context.id } }),
+          // A fixed delivery id, as a preset's fixture has (Stripe's `evt_…`).
+          body: JSON.stringify({
+            event: "ping",
+            target: "sample",
+            body: { n: 1, id: context.id },
+            dedupe: { id: "sample-1", ttlSeconds: 60 },
+          }),
         }),
       },
       {
@@ -69,7 +76,7 @@ export function echoAdapter(started: string[] = []): Adapter<z.infer<typeof Echo
           throw new Error("the adapter broke");
         }
         const status = Number(request.headers.get("x-status") ?? "202");
-        if (request.headers.get("x-signature") !== context.secret) {
+        if (!context.secrets.includes(request.headers.get("x-signature") ?? "")) {
           return { response: new Response("bad\nsignature", { status: 401 }), events: [] };
         }
         const raw: unknown = JSON.parse(await request.text());
@@ -80,11 +87,14 @@ export function echoAdapter(started: string[] = []): Adapter<z.infer<typeof Echo
               event: z.string(),
               target: z.string(),
               body: z.record(z.string(), z.unknown()).default({}),
+              dedupe: z.object({ id: z.string(), ttlSeconds: z.number() }).optional(),
             })
             .parse(each);
+          const { dedupe, ...event } = parsed;
           return {
-            ...parsed,
+            ...event,
             body: { ...parsed.body, ...(where.rest === "" ? {} : { rest: where.rest }) },
+            ...(dedupe === undefined ? {} : { dedupe }),
           };
         });
         return { response: new Response("{}", { status }), events };
@@ -109,11 +119,6 @@ export const loose: Adapter<unknown> = {
     handleWebhook: () => Promise.resolve({ response: new Response("{}"), events: [] }),
   }),
 };
-
-export function registry(adapters: readonly Adapter<unknown>[]): AdapterRegistry {
-  const byId = new Map(adapters.map((adapter) => [adapter.id, adapter]));
-  return { resolve: (id) => Promise.resolve(byId.get(id)) };
-}
 
 /** Settings from a config document (`mode` and the rest), secrets given as values. */
 export function settingsFor(document: Record<string, unknown>): Promise<Settings> {
@@ -261,7 +266,7 @@ export async function world(options: WorldOptions): Promise<World> {
     config,
     store: events,
     kv,
-    adapters: registry(options.adapters ?? [echoAdapter(started), loose]),
+    adapters: adapterRegistry(options.adapters ?? [echoAdapter(started), loose]),
     runtime: { now: () => clock.now, random: countingRandom() },
     log: (line) => logs.push(line),
     ...options.deps,
@@ -311,7 +316,13 @@ export async function personal(more: Partial<WorldOptions> = {}): Promise<World>
       tenant("default", {
         projects: {
           web: {
-            sources: { hook: { adapter: "echo", options: {}, secret: "s3cret" } },
+            sources: {
+              hook: {
+                adapter: "echo",
+                options: {},
+                secrets: [{ value: "s3cret", expiresAt: null }],
+              },
+            },
             routes: [],
           },
         },
@@ -339,7 +350,13 @@ export async function multi(more: Partial<WorldOptions> = {}): Promise<World> {
       tenant("t_acme", {
         projects: {
           shop: {
-            sources: { github: { adapter: "echo", options: {}, secret: "s3cret" } },
+            sources: {
+              github: {
+                adapter: "echo",
+                options: {},
+                secrets: [{ value: "s3cret", expiresAt: null }],
+              },
+            },
             routes: [],
           },
         },

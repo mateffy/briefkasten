@@ -6,7 +6,7 @@ import { memoryStores } from "./memory";
 
 function config(name: string, version = 1): DesiredConfig {
   return {
-    schema: 1,
+    schema: 2,
     tenant: name,
     version,
     issuedAt: "2026-12-03T09:00:00.000Z",
@@ -61,6 +61,7 @@ describe("tenants the instance keeps itself", () => {
       adapter: "github",
       options: {},
       secret: "s",
+      at: 0,
     });
     const token = {
       scope: "subscribe" as const,
@@ -76,7 +77,7 @@ describe("tenants the instance keeps itself", () => {
         name: "t_a",
         plan: "pro",
         version: 5,
-        projects: { web: { sources: { gh: { secret: "s" } } } },
+        projects: { web: { sources: { gh: { secrets: [{ value: "s", expiresAt: null }] } } } },
         tokens: { laptop: token },
       },
     ]);

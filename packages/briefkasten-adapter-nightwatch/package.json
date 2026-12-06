@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/adapter-nightwatch",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Laravel Nightwatch adapter for briefkasten: HMAC-verified issue webhooks as typed error events",
   "keywords": [
     "adapter",

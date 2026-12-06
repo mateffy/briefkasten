@@ -13,7 +13,7 @@ import { briefkasten } from "briefkasten";
 import { nightwatch } from "@briefkasten/adapter-nightwatch";
 
 const hooks = briefkasten({
-  sources: { nightwatch: nightwatch({ secret: process.env.NIGHTWATCH_WEBHOOK_SECRET ?? "" }) },
+  sources: { nightwatch: nightwatch({ secrets: [process.env.NIGHTWATCH_WEBHOOK_SECRET ?? ""] }) },
 });
 
 hooks.on("nightwatch:error", async (event) => {

@@ -1,14 +1,11 @@
+import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import {
-  DELIVERY_WINDOW_MS,
-  actionOf,
-  adapter,
-  isFresh,
-  nightwatch,
-  nightwatchInstance,
-  targetOf,
-} from "./nightwatch";
-import { signatureOf } from "./signature";
+import { adapter, nightwatch } from "./nightwatch";
+
+/** HMAC-SHA256 of the raw body, lowercase hex, as Nightwatch computes it. */
+function signatureOf(secret: string, body: Uint8Array): string {
+  return createHmac("sha256", secret).update(body).digest("hex");
+}
 
 const SECRET = "nightwatch-signing-secret";
 const NOW = Date.parse("2026-12-03T10:00:00.000Z");
@@ -61,7 +58,11 @@ function request(
 async function handle(
   incoming: Request,
 ): Promise<{ readonly status: number; readonly answer: unknown; readonly events: unknown }> {
-  const result = await nightwatchInstance(SECRET, () => NOW).handleWebhook(incoming, { rest: "" });
+  const instance = adapter.create(
+    {},
+    { tenant: "t", project: "p", source: "nightwatch", secrets: [SECRET], now: () => NOW },
+  );
+  const result = await instance.handleWebhook(incoming, { rest: "" });
   return {
     status: result.response.status,
     answer: await result.response.json(),
@@ -70,26 +71,31 @@ async function handle(
 }
 
 describe("freshness", () => {
-  it("accepts a delivery within the window either way, and nothing that is not a time", () => {
-    expect(isFresh("2026-12-03T09:56:00Z", NOW, DELIVERY_WINDOW_MS)).toBe(true);
-    expect(isFresh("2026-12-03T10:04:00Z", NOW, DELIVERY_WINDOW_MS)).toBe(true);
-    expect(isFresh("2026-12-03T09:54:59Z", NOW, DELIVERY_WINDOW_MS)).toBe(false);
-    expect(isFresh("yesterday", NOW, DELIVERY_WINDOW_MS)).toBe(false);
+  it("accepts a delivery within five minutes either way, and nothing that is not a time", async () => {
+    for (const [timestamp, status] of [
+      ["2026-12-03T09:56:00Z", 202],
+      ["2026-12-03T10:04:00Z", 202],
+      ["2026-12-03T09:54:59Z", 401],
+      ["yesterday", 401],
+    ] as const) {
+      expect((await handle(request(body({ timestamp })))).status, timestamp).toBe(status);
+    }
   });
 });
 
 describe("events", () => {
-  it("knows the four issue events and nothing else", () => {
-    expect(actionOf("issue.opened")).toBe("opened");
-    expect(actionOf("issue.reopened")).toBe("reopened");
-    expect(actionOf("issue.ignored")).toBe("ignored");
-    expect(actionOf("issue.resolved")).toBe("resolved");
-    expect(actionOf("issue.assigned")).toBeUndefined();
-    expect(actionOf("deploy.finished")).toBeUndefined();
+  it("knows the four issue events and nothing else", async () => {
+    for (const action of ["opened", "reopened", "ignored", "resolved"]) {
+      const result = await handle(request(body({ event: `issue.${action}` })));
+      expect(result.events).toMatchObject([{ event: "error", body: { action } }]);
+    }
+    for (const event of ["issue.assigned", "deploy.finished"]) {
+      expect((await handle(request(body({ event })))).events).toEqual([]);
+    }
   });
 
-  it("addresses an issue by its application and ref", () => {
-    expect(targetOf(APPLICATION, 42)).toBe(`${APPLICATION}.42`);
+  it("addresses an issue by its application and ref", async () => {
+    expect((await handle(request(body()))).events).toMatchObject([{ target: `${APPLICATION}.42` }]);
   });
 });
 
@@ -207,7 +213,7 @@ describe("the adapter", () => {
   it("verifies with the source's secret from its context and the real clock", async () => {
     const instance = adapter.create(
       {},
-      { tenant: "t", project: "p", source: "nightwatch", secret: SECRET },
+      { tenant: "t", project: "p", source: "nightwatch", secrets: [SECRET] },
     );
     const result = await instance.handleWebhook(
       request(body({ timestamp: new Date().toISOString() })),
@@ -218,10 +224,10 @@ describe("the adapter", () => {
     expect(adapter.name).toBe("Nightwatch");
   });
 
-  it("is a source in a TypeScript config, its secret beside its options", () => {
-    const binding = nightwatch({ secret: SECRET });
+  it("is a source in a TypeScript config, its secrets beside its options", () => {
+    const binding = nightwatch({ secrets: [SECRET] });
     expect(binding.id).toBe("nightwatch");
-    expect(binding.secret).toBe(SECRET);
+    expect(binding.secrets).toEqual([{ value: SECRET, expiresAt: null }]);
     expect(binding.options).toEqual({});
     expect(binding.definition).toBe(adapter);
     expect(Object.keys(binding.events)).toEqual(["error"]);

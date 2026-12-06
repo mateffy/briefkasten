@@ -28,7 +28,8 @@ const acmeAdapter: Adapter<{ readonly shop?: string | undefined }> = {
   create: (_options, context) => ({
     handleWebhook: async (request) => {
       const body = await request.text();
-      if (request.headers.get("x-acme-signature") !== acmeSignature(context.secret, body)) {
+      const signature = request.headers.get("x-acme-signature");
+      if (!context.secrets.some((secret) => signature === acmeSignature(secret, body))) {
         return { response: new Response("bad signature", { status: 401 }), events: [] };
       }
       const kind = request.headers.get("x-acme-event") ?? "";
@@ -39,9 +40,17 @@ const acmeAdapter: Adapter<{ readonly shop?: string | undefined }> = {
         return { response: new Response("bad payload", { status: 400 }), events: [] };
       }
       const action = "action" in payload.data ? `.${payload.data.action}` : "";
+      const id = request.headers.get("x-acme-dedupe");
       return {
         response: new Response(null, { status: 202 }),
-        events: [{ event: `${kind}${action}`, target: "acme/shop", body: { ...payload.data } }],
+        events: [
+          {
+            event: `${kind}${action}`,
+            target: "acme/shop",
+            body: { ...payload.data },
+            ...(id === null ? {} : { dedupe: { id, ttlSeconds: 60 } }),
+          },
+        ],
       };
     },
     actions: {
@@ -56,7 +65,7 @@ const acmeAdapter: Adapter<{ readonly shop?: string | undefined }> = {
 function sign(kind: string): WebhookDelivery["sign"] {
   return (payload, context) => {
     const body = JSON.stringify(payload);
-    return {
+    return Promise.resolve({
       headers: {
         "content-type": "application/json",
         "x-acme-event": kind,
@@ -64,7 +73,7 @@ function sign(kind: string): WebhookDelivery["sign"] {
         "x-acme-signature": acmeSignature(context.secret, body),
       },
       body,
-    };
+    });
   };
 }
 
@@ -88,15 +97,15 @@ const ping: DeliveryBuilder = () => ({
 export const acmeDeliveries = { order: { created }, ping } as const;
 
 export function acme(input: {
-  readonly secret: string;
+  readonly secrets: readonly string[];
   readonly shop?: string;
 }): AdapterBinding<"acme", typeof acmeEvents> {
-  const { secret, ...options } = input;
+  const { secrets, ...options } = input;
   return defineBinding({
     id: "acme",
     events: acmeEvents,
     options,
-    secret,
+    secrets,
     definition: acmeAdapter,
     actions: {
       refund: {

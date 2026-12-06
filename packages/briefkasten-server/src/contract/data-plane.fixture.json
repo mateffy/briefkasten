@@ -31,7 +31,7 @@
         "tenant": null,
         "body": {
           "config": {
-            "schema": 1,
+            "schema": 2,
             "tenant": "t_hyc93ahxacw4",
             "version": 7,
             "issuedAt": "2026-12-03T09:00:00.000Z",
@@ -53,7 +53,12 @@
                     "name": "ci",
                     "adapter": "generic",
                     "options": {},
-                    "secret": "whsec_contract-secret"
+                    "secrets": [
+                      {
+                        "value": "whsec_contract-secret",
+                        "expiresAt": null
+                      }
+                    ]
                   }
                 ],
                 "routes": [
@@ -81,7 +86,7 @@
           "signature": {
             "alg": "Ed25519",
             "keyId": "k1",
-            "value": "j79FB-oq1-whBh64whqHzJvxinos1s_ebPOXaC7yBOk-51Wx0LvzeFyp7JD_e0zgkQdlivTAgkKol5hbfs3bCQ"
+            "value": "U2EsXXLGFkn-g4mjeDPuTlyUjFhAv7kFezFH767HMpjMsbpqFOINs4stkkufWUCyD_la-67y57EQbD0uzhwjDw"
           }
         }
       },
@@ -100,7 +105,7 @@
         "tenant": null,
         "body": {
           "config": {
-            "schema": 1,
+            "schema": 2,
             "tenant": "t_hyc93ahxacw4",
             "version": 6,
             "issuedAt": "2026-12-03T09:00:00.000Z",
@@ -122,7 +127,12 @@
                     "name": "ci",
                     "adapter": "generic",
                     "options": {},
-                    "secret": "whsec_contract-secret"
+                    "secrets": [
+                      {
+                        "value": "whsec_contract-secret",
+                        "expiresAt": null
+                      }
+                    ]
                   }
                 ],
                 "routes": [
@@ -150,7 +160,7 @@
           "signature": {
             "alg": "Ed25519",
             "keyId": "k1",
-            "value": "342kVizfeyoUj3eYlDdGacE39MXvqIrCRCSztjLjkTxNp5M0Bfol4DNCgL_PJAI_mnTHoXs_Q3HXzkiUuAY_Bw"
+            "value": "sYm3NkptB1Lxsohcu2VgEO7XGTduCosFQ2FWq7Zf4qDUk96BQGvjZj-qALopvVq3q9ge_FJWBGoUJ1QTj-QqDA"
           }
         }
       },
@@ -169,7 +179,7 @@
         "tenant": null,
         "body": {
           "config": {
-            "schema": 1,
+            "schema": 2,
             "tenant": "t_hyc93ahxacw4",
             "version": 9,
             "issuedAt": "2026-12-03T09:00:00.000Z",
@@ -191,7 +201,12 @@
                     "name": "ci",
                     "adapter": "generic",
                     "options": {},
-                    "secret": "whsec_contract-secret"
+                    "secrets": [
+                      {
+                        "value": "whsec_contract-secret",
+                        "expiresAt": null
+                      }
+                    ]
                   }
                 ],
                 "routes": [
@@ -219,7 +234,7 @@
           "signature": {
             "alg": "Ed25519",
             "keyId": "k1",
-            "value": "j79FB-oq1-whBh64whqHzJvxinos1s_ebPOXaC7yBOk-51Wx0LvzeFyp7JD_e0zgkQdlivTAgkKol5hbfs3bCQ"
+            "value": "U2EsXXLGFkn-g4mjeDPuTlyUjFhAv7kFezFH767HMpjMsbpqFOINs4stkkufWUCyD_la-67y57EQbD0uzhwjDw"
           }
         }
       },
@@ -390,10 +405,10 @@
             "x-briefkasten-target": "nightly-backup"
           },
           "body": {
+            "ranAt": "2026-12-03T10:00:30.000Z",
             "job": "nightly-backup",
             "status": "ok",
-            "bytes": 48211904,
-            "ranAt": "2026-12-03T10:00:30.000Z"
+            "bytes": 48211904
           },
           "deliveryLog": []
         }
@@ -486,7 +501,7 @@
         "tenant": null,
         "body": {
           "config": {
-            "schema": 1,
+            "schema": 2,
             "tenant": "t_hyc93ahxacw4",
             "version": 8,
             "issuedAt": "2026-12-03T09:00:00.000Z",
@@ -508,7 +523,12 @@
                     "name": "ci",
                     "adapter": "generic",
                     "options": {},
-                    "secret": "whsec_contract-secret"
+                    "secrets": [
+                      {
+                        "value": "whsec_contract-secret",
+                        "expiresAt": null
+                      }
+                    ]
                   }
                 ],
                 "routes": [
@@ -536,7 +556,7 @@
           "signature": {
             "alg": "Ed25519",
             "keyId": "k1",
-            "value": "iWyhnr1ER3Y5bj_u9n0XANlApCUaq7e4kvM0BOQVd4Fp-D6kkrCn45R3zrNn8mxlelBvKu5e-Y6qfaaTQIRsAQ"
+            "value": "AufR7Qdc4N61FIKF6FK1I2IlBAwdVfR1uNuQ54eFQdnH9BVXkJ98-vHigeZTXQ8t4m2rzfSysY_4P4tnfV1CDQ"
           }
         }
       },

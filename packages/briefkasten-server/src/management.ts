@@ -1,13 +1,15 @@
 import {
   BriefkastenError,
-  KNOWN_ADAPTERS,
+  adapterView,
   MODES,
   REFRESH_GRANT,
   base62Token,
   randomToken,
   sampleOf,
   sha256Hex,
-  sourceSecret,
+  newSecret,
+  signingSecret,
+  DEFAULT_GRACE_SECONDS,
 } from "briefkasten";
 
 import { eventAndTenantHandlers } from "./management-events";
@@ -143,7 +145,7 @@ export function createHandlers(deps: ManagementDeps): Handlers {
       const name = input.name ?? input.adapter;
       projectOf(tenant, context, input.project);
       const options = input.options ?? {};
-      await deps.instances.adapterOf(input.adapter, options);
+      const adapter = await deps.instances.adapterOf(input.adapter, options);
       const { limits } = tenant;
       if (limits.sources !== null && sourceCount(tenant) >= limits.sources) {
         throw new BriefkastenError("limit", `the plan allows ${limits.sources} sources`);
@@ -158,7 +160,8 @@ export function createHandlers(deps: ManagementDeps): Handlers {
           `source ${name} exists in project ${taken[0]}, and hook URLs (${settings.hooks.template}) name only the source`,
         );
       }
-      const secret = input.secret ?? sourceSecret(deps.runtime.random);
+      const secret =
+        input.secret ?? newSecret(deps.runtime.random, adapter.secret?.format ?? "whsec");
       const updated = await change(tenant, {
         kind: "source.create",
         project: input.project,
@@ -166,6 +169,7 @@ export function createHandlers(deps: ManagementDeps): Handlers {
         adapter: input.adapter,
         options,
         secret,
+        at: deps.runtime.now(),
       });
       const ref = sourceRef(updated, context, input.project, name);
       await deps.startSource(ref);
@@ -174,17 +178,29 @@ export function createHandlers(deps: ManagementDeps): Handlers {
     "sources.update": async (input, context) => {
       const tenant = tenantFor(context);
       const current = sourceRef(tenant, context, input.project, input.source);
-      if (input.options !== undefined) {
-        await deps.instances.adapterOf(current.source.adapter, input.options);
-      }
-      const rotated = input.rotateSecret === true ? sourceSecret(deps.runtime.random) : undefined;
+      const adapter = await deps.instances.adapterOf(
+        current.source.adapter,
+        input.options ?? current.source.options,
+      );
+      const rotated =
+        input.rotateSecret === true
+          ? newSecret(deps.runtime.random, adapter.secret?.format ?? "whsec")
+          : undefined;
       const secret = rotated ?? input.secret;
       const updated = await change(tenant, {
         kind: "source.update",
         project: input.project,
         source: input.source,
         ...(input.options === undefined ? {} : { options: input.options }),
-        ...(secret === undefined ? {} : { secret }),
+        ...(secret === undefined
+          ? {}
+          : {
+              rotate: {
+                secret,
+                graceSeconds: input.graceSeconds ?? DEFAULT_GRACE_SECONDS,
+                at: deps.runtime.now(),
+              },
+            }),
       });
       const ref = sourceRef(updated, context, input.project, input.source);
       await deps.startSource(ref);
@@ -211,8 +227,12 @@ export function createHandlers(deps: ManagementDeps): Handlers {
         );
       }
       const now = deps.runtime.now();
+      const secret = signingSecret(ref.source.secrets, now);
+      if (secret === undefined) {
+        throw new BriefkastenError("bad_request", `${ref.name} has no live secret: rotate it`);
+      }
       const delivery = await sample.delivery({
-        secret: ref.source.secret,
+        secret,
         now,
         id: randomToken("dlv", deps.runtime.random),
       });
@@ -230,28 +250,19 @@ export function createHandlers(deps: ManagementDeps): Handlers {
       return { event: summary(await summaryOf(tenant, first)) };
     },
     "adapters.list": async () => {
-      const ids = new Set<string>([
-        ...KNOWN_ADAPTERS,
-        ...[...deps.state().tenants.values()].flatMap((tenant) =>
-          Object.values(tenant.projects).flatMap((project) =>
-            Object.values(project.sources).map((source) => source.adapter),
-          ),
+      // The registry's own, and any a source names that it can load besides.
+      const named = [...deps.state().tenants.values()].flatMap((tenant) =>
+        Object.values(tenant.projects).flatMap((project) =>
+          Object.values(project.sources).map((source) => source.adapter),
         ),
-      ]);
-      const found = await Promise.all([...ids].map((id) => deps.adapters.resolve(id)));
-      return {
-        adapters: found.flatMap((adapter) =>
-          adapter === undefined
-            ? []
-            : [
-                {
-                  id: adapter.id,
-                  name: adapter.name ?? adapter.id,
-                  samples: (adapter.samples ?? []).map(({ event, title }) => ({ event, title })),
-                },
-              ],
+      );
+      const resolved = await Promise.all(named.map((id) => deps.adapters.resolve(id)));
+      const byId = new Map(
+        [...(await deps.adapters.list()), ...resolved.flatMap((each) => (each === undefined ? [] : [each]))].map(
+          (adapter) => [adapter.id, adapter],
         ),
-      };
+      );
+      return { adapters: [...byId.values()].map(adapterView) };
     },
     "routes.get": (input, context) => {
       const tenant = tenantFor(context);

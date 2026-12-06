@@ -126,12 +126,13 @@ export async function createGateway(deps: GatewayDeps): Promise<Gateway> {
   let state: GatewayState = stateOf(await deps.config.load());
   const current = (): GatewayState => state;
   const fanout = new Fanout();
-  const instances = new Instances(deps.adapters);
+  const instances = new Instances(deps.adapters, runtime.now);
   const budget = new Budget(deps.store, runtime.now);
   const ingest = new Ingest({
     state: current,
     instances,
     store: deps.store,
+    kv: deps.kv,
     fanout,
     limiter: new RateLimiter(runtime.now),
     budget,

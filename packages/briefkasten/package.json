@@ -1,6 +1,6 @@
 {
   "name": "briefkasten",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Webhooks for TypeScript apps: verified, typed events, embedded in your app or streamed from a gateway",
   "keywords": [
     "briefkasten",
@@ -42,6 +42,11 @@
       "types": "./dist/match.d.mts",
       "import": "./dist/match.mjs",
       "default": "./dist/match.mjs"
+    },
+    "./spec": {
+      "types": "./dist/spec.d.mts",
+      "import": "./dist/spec.mjs",
+      "default": "./dist/spec.mjs"
     }
   },
   "publishConfig": {

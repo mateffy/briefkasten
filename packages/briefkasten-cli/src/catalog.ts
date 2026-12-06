@@ -4,6 +4,7 @@ import type { Field, OpSpec } from "./ops";
 import { TENANT_GROUP } from "./catalog-tenants";
 import { table } from "./output";
 import { deleted, legalNote, printer, type Group } from "./print";
+import { durationOf } from "./values";
 
 /**
  * The management commands, as specs over the API's operations: `project add`, `source add`,
@@ -18,6 +19,25 @@ function showSource(source: SourceView & { readonly secret: string | null }, io:
     io.out(`  secret:   ${source.secret}`);
     io.out("  The secret is shown only now: paste it into the provider's webhook settings.");
   }
+}
+
+const MS_PER_SECOND = 1000;
+
+/** How long a rotated-out secret keeps verifying: `--grace 1h`, or `0` to drop it now. */
+const grace: Field = {
+  arg: "grace",
+  description: "How long the old secrets keep verifying, e.g. 1h, or 0 (default: 1d)",
+  kind: "string",
+};
+
+/** `--grace` as the API's `graceSeconds`. */
+function withGrace(input: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const { grace: given, ...rest } = input;
+  if (typeof given !== "string") {
+    return rest;
+  }
+  const seconds = given === "0" ? 0 : Math.round(durationOf(given, "grace") / MS_PER_SECOND);
+  return { ...rest, graceSeconds: seconds };
 }
 
 /** The project a command acts on; the API takes the tenant's default project when none is given. */
@@ -88,7 +108,8 @@ export const GROUPS = {
           },
           {
             arg: "secret",
-            description: "A secret the provider made (default: generated)",
+            description:
+              "A secret the provider made, or your own of 16 characters or more (default: generated)",
             kind: "string",
           },
         ],
@@ -138,7 +159,8 @@ export const GROUPS = {
       {
         name: "set",
         op: "sources.update",
-        description: "Change a source's options or set its secret",
+        description:
+          "Change a source's options or set a new secret (the old one keeps verifying for --grace)",
         fields: [
           { arg: "source", description: "The source", kind: "positional" },
           project,
@@ -149,15 +171,19 @@ export const GROUPS = {
             kind: "options",
           },
           { arg: "secret", description: "The new secret", kind: "string" },
+          grace,
         ],
+        prepare: withGrace,
         print: printer("sources.update", showSource),
       },
       {
         name: "rotate",
         op: "sources.update",
-        description: "Generate a new secret for a source; prints it once",
-        fields: [{ arg: "source", description: "The source", kind: "positional" }, project],
+        description:
+          "Generate a new secret for a source; prints it once. The old one keeps verifying for --grace",
+        fields: [{ arg: "source", description: "The source", kind: "positional" }, project, grace],
         fixed: { rotateSecret: true },
+        prepare: withGrace,
         print: printer("sources.update", showSource),
       },
       {

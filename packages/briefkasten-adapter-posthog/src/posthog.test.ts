@@ -1,14 +1,11 @@
+import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import {
-  DELIVERY_WINDOW_MS,
-  actionOf,
-  adapter,
-  isFresh,
-  posthog,
-  posthogInstance,
-  targetOf,
-} from "./posthog";
-import { signatureOf } from "./signature";
+import { adapter, posthog } from "./posthog";
+
+/** The `v1` signature of a delivery, base64, as PostHog computes it (Standard Webhooks). */
+function signatureOf(key: Uint8Array, id: string, timestamp: string, body: Uint8Array): string {
+  return createHmac("sha256", key).update(`${id}.${timestamp}.`).update(body).digest("base64");
+}
 
 /** A secret the way `fabrik briefkasten setup` makes one: whsec_ and 32 bytes, base64. */
 const SECRET = `whsec_${Buffer.alloc(32, 7).toString("base64")}`;
@@ -65,10 +62,17 @@ function request(
   });
 }
 
+function instanceFor(secret: string): ReturnType<typeof adapter.create> {
+  return adapter.create(
+    {},
+    { tenant: "t", project: "p", source: "posthog", secrets: [secret], now: () => NOW },
+  );
+}
+
 async function handle(
   incoming: Request,
 ): Promise<{ readonly status: number; readonly answer: unknown; readonly events: unknown }> {
-  const result = await posthogInstance(SECRET, () => NOW).handleWebhook(incoming, { rest: "" });
+  const result = await instanceFor(SECRET).handleWebhook(incoming, { rest: "" });
   return {
     status: result.response.status,
     answer: await result.response.json(),
@@ -77,19 +81,28 @@ async function handle(
 }
 
 describe("freshness and events", () => {
-  it("accepts a timestamp in seconds within the window, and nothing else", () => {
-    expect(isFresh(String(NOW / 1000 - 299), NOW, DELIVERY_WINDOW_MS)).toBe(true);
-    expect(isFresh(String(NOW / 1000 + 299), NOW, DELIVERY_WINDOW_MS)).toBe(true);
-    expect(isFresh(String(NOW / 1000 - 301), NOW, DELIVERY_WINDOW_MS)).toBe(false);
-    expect(isFresh("1.5", NOW, DELIVERY_WINDOW_MS)).toBe(false);
+  it("accepts a timestamp in seconds within the window, and nothing else", async () => {
+    for (const [timestamp, status] of [
+      [String(NOW / 1000 - 299), 202],
+      [String(NOW / 1000 + 299), 202],
+      [String(NOW / 1000 - 301), 401],
+      ["1.5", 401],
+    ] as const) {
+      expect((await handle(request(alert(), { timestamp }))).status, timestamp).toBe(status);
+    }
   });
 
-  it("reads the action of error tracking's issue events only", () => {
-    expect(actionOf("$error_tracking_issue_created")).toBe("created");
-    expect(actionOf("$error_tracking_issue_resolved")).toBe("resolved");
-    expect(actionOf("$error_tracking_issue_")).toBeUndefined();
-    expect(actionOf("$pageview")).toBeUndefined();
-    expect(targetOf("12345", ISSUE)).toBe(`12345.${ISSUE}`);
+  it("reads the action of error tracking's issue events only", async () => {
+    const actionOf = async (event: string): Promise<unknown> =>
+      (await handle(request(alert({ event })))).events;
+    expect(await actionOf("$error_tracking_issue_created")).toMatchObject([
+      { body: { action: "created" }, target: `12345.${ISSUE}` },
+    ]);
+    expect(await actionOf("$error_tracking_issue_resolved")).toMatchObject([
+      { body: { action: "resolved" } },
+    ]);
+    expect(await actionOf("$error_tracking_issue_")).toEqual([]);
+    expect(await actionOf("$pageview")).toEqual([]);
   });
 });
 
@@ -197,7 +210,7 @@ describe("the adapter", () => {
   it("verifies with the source's secret from its context and the real clock", async () => {
     const instance = adapter.create(
       {},
-      { tenant: "t", project: "p", source: "posthog", secret: SECRET },
+      { tenant: "t", project: "p", source: "posthog", secrets: [SECRET] },
     );
     const result = await instance.handleWebhook(
       request(alert(), { timestamp: String(Math.floor(Date.now() / 1000)) }),
@@ -207,18 +220,16 @@ describe("the adapter", () => {
     expect(adapter.name).toBe("PostHog");
   });
 
-  it("is a source in a TypeScript config, its secret beside its options", () => {
-    const binding = posthog({ secret: SECRET });
+  it("is a source in a TypeScript config, its secrets beside its options", () => {
+    const binding = posthog({ secrets: [SECRET] });
     expect(binding.id).toBe("posthog");
-    expect(binding.secret).toBe(SECRET);
+    expect(binding.secrets).toEqual([{ value: SECRET, expiresAt: null }]);
     expect(binding.options).toEqual({});
     expect(binding.definition).toBe(adapter);
   });
 
   it("verifies nothing with a secret that is not a Standard Webhooks one", async () => {
-    const result = await posthogInstance("short", () => NOW).handleWebhook(request(alert()), {
-      rest: "",
-    });
+    const result = await instanceFor("short").handleWebhook(request(alert()), { rest: "" });
     expect(result.response.status).toBe(401);
   });
 });

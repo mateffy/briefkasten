@@ -1,11 +1,12 @@
 import {
   builtSample,
+  signerOf,
   type AdapterSample,
   type DeliveryBuilder,
   type DeliveryFields,
   type WebhookDelivery,
 } from "briefkasten";
-import { signatureOf } from "./signature";
+import { nightwatchPreset } from "./preset";
 
 /**
  * Nightwatch's issue webhooks, typed: a builder per event makes the payload its documentation
@@ -26,18 +27,11 @@ const ISSUE = {
   priority: "high",
 };
 
-/** Signs a payload as Nightwatch does, stamping it with the time it is sent. */
-const sign: WebhookDelivery["sign"] = (payload, context) => {
-  const body = JSON.stringify({ ...payload, timestamp: new Date(context.now).toISOString() });
-  return {
-    headers: {
-      "content-type": "application/json",
-      "user-agent": "Nightwatch",
-      "nightwatch-signature": signatureOf(context.secret, new TextEncoder().encode(body)),
-    },
-    body,
-  };
-};
+const signer = signerOf(nightwatchPreset.spec);
+
+/** Signs a payload as Nightwatch does (the preset's signer stamps it with the time it is sent). */
+const sign: WebhookDelivery["sign"] = (payload, context) =>
+  signer(payload, context, { "user-agent": "Nightwatch" });
 
 function issue(
   event: string,

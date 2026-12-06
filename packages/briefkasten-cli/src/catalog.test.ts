@@ -100,6 +100,13 @@ describe("the human output", () => {
     ]);
     expect(show(spec("source", "set"), { ...SOURCE, secret: null })).toHaveLength(2);
     expect(show(spec("source", "rotate"), { ...SOURCE, secret: "s" })).toHaveLength(4);
+    const rotate = spec("source", "rotate").prepare;
+    expect(rotate?.({ source: "gh", grace: "1h" })).toEqual({ source: "gh", graceSeconds: 3600 });
+    expect(rotate?.({ source: "gh", grace: "0" })).toEqual({ source: "gh", graceSeconds: 0 });
+    expect(rotate?.({ source: "gh" })).toEqual({ source: "gh" });
+    expect(() => spec("source", "set").prepare?.({ grace: "soon" })).toThrow(
+      "--grace takes a duration",
+    );
     expect(show(spec("source", "ls"), { sources: [SOURCE] })).toEqual([
       "acme-shop/github  github  https://h.example/hooks/acme-shop/github",
     ]);

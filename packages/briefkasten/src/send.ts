@@ -20,7 +20,7 @@ export interface WebhookDelivery {
   readonly sign: (
     payload: Readonly<Record<string, unknown>>,
     context: SampleContext,
-  ) => SampleDelivery;
+  ) => Promise<SampleDelivery>;
 }
 
 /**
@@ -40,12 +40,43 @@ export interface DeliveryFields {
 /** An adapter's builder: a delivery of one event, its sample with these fields. */
 export type DeliveryBuilder = (fields?: DeliveryFields) => WebhookDelivery;
 
+/** An adapter's builders, nested as it names them: `github.events.pullRequest.opened`. */
+export interface BuilderTree {
+  readonly [name: string]: DeliveryBuilder | BuilderTree;
+}
+
+/** A camelCase name in snake case (`pullRequest` is `pull_request`); any other name as it is. */
+function snake(name: string): string {
+  return /^[a-z][A-Za-z\d]*$/.test(name)
+    ? name.replaceAll(/([a-z\d])([A-Z])/g, "$1_$2").toLowerCase()
+    : name;
+}
+
+/**
+ * An adapter's builders by event name, in the order it declares them: a builder's path, its
+ * camelCase names in snake case (`pullRequest.opened` is `pull_request.opened`).
+ */
+export function flattenBuilders(tree: BuilderTree, prefix = ""): Map<string, DeliveryBuilder> {
+  const flat = new Map<string, DeliveryBuilder>();
+  for (const [name, each] of Object.entries(tree)) {
+    const path = prefix === "" ? snake(name) : `${prefix}.${snake(name)}`;
+    if (typeof each === "function") {
+      flat.set(path, each);
+    } else {
+      for (const [inner, builder] of flattenBuilders(each, path)) {
+        flat.set(inner, builder);
+      }
+    }
+  }
+  return flat;
+}
+
 /** An adapter's sample for `source test`, made by one of its builders. */
 export function builtSample(event: string, title: string, build: DeliveryBuilder): AdapterSample {
   return {
     event,
     title,
-    delivery: (context) => {
+    delivery: async (context) => {
       const delivery = build();
       return delivery.sign(delivery.payload, context);
     },
@@ -130,7 +161,7 @@ const ID_BYTES = 16;
 export async function send(options: SendOptions): Promise<SendResult> {
   const id = toHex(randomBytes(ID_BYTES));
   const now = options.now?.() ?? Date.now();
-  const signed = options.delivery.sign(options.delivery.payload, {
+  const signed = await options.delivery.sign(options.delivery.payload, {
     secret: options.secret,
     now,
     id,

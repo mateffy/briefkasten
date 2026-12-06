@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { StoredSecret } from "./secrets";
 
 /**
  * The model: a tenant owns projects; a project groups sources (one webhook sender each) and the
@@ -36,19 +37,6 @@ export type TenantId = z.infer<typeof TenantId>;
 
 export const Mode = z.enum(["single", "personal", "multi"]);
 export type Mode = z.infer<typeof Mode>;
-
-/**
- * The adapters briefkasten knows by id: the ones this repository ships and the ones the hosted
- * service offers. `adapters.list` names those an instance can load.
- */
-export const KNOWN_ADAPTERS = [
-  "github",
-  "linear",
-  "nightwatch",
-  "posthog",
-  "sentry",
-  "generic",
-] as const;
 
 /** What a token may do. `admin` is instance-wide and exists in `multi` mode only. */
 export const Scope = z.enum(["admin", "manage", "subscribe"]);
@@ -108,11 +96,14 @@ export const Token = z.object({
 });
 export type Token = z.infer<typeof Token>;
 
-/** One webhook sender: an adapter, its options, and the secret it verifies deliveries with. */
+/**
+ * One webhook sender: an adapter, its options, and the secrets it verifies deliveries with,
+ * newest first (one being rotated out has an `expiresAt`).
+ */
 export interface SourceShape<S> {
   readonly adapter: string;
   readonly options: Readonly<Record<string, unknown>>;
-  readonly secret: S;
+  readonly secrets: readonly StoredSecret<S>[];
 }
 
 export interface ProjectShape<S> {

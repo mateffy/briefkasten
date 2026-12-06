@@ -178,9 +178,7 @@ describe("the agent skill (SKILL.md)", async () => {
 
   it("calls the CLI only with commands and flags the CLI has", () => {
     expect(uses.length).toBeGreaterThan(50);
-    expect(
-      uses.flatMap((use) => problemsOf(use, listed.commands, listed.globalFlags)),
-    ).toEqual([]);
+    expect(uses.flatMap((use) => problemsOf(use, listed.commands, listed.globalFlags))).toEqual([]);
   });
 
   it("finds a wrong command, subcommand or flag", () => {
@@ -215,7 +213,8 @@ describe("the agent skill (SKILL.md)", async () => {
     }
     expect(SHIPPED).toContain("This skill is also printed by `briefkasten skill`");
     for (const adapter of ["github", "linear", "sentry", "posthog", "nightwatch", "generic"]) {
-      expect(SHIPPED).toContain(`| \`${adapter}\` |`);
+      // A cell of the adapters' table, padded to its column.
+      expect(SHIPPED).toMatch(new RegExp(`\\| \`${adapter}\` +\\|`));
     }
     for (const adapter of ["github", "linear", "posthog", "generic"]) {
       expect(SHIPPED).toContain(`source add ${adapter}`);

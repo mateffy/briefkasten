@@ -6,6 +6,7 @@ import {
   configPath,
   encodeWs,
   messageOf,
+  signingSecret,
   type ApiCaller,
   type ConfigSource,
   type EventStore,
@@ -184,7 +185,7 @@ export async function openInstance(options: InstanceOptions): Promise<OpenInstan
  */
 export interface LocalInstance {
   readonly caller: ApiCaller;
-  /** A source's secret, as the instance verifies its deliveries with. */
+  /** A source's newest live secret, which a delivery to it is signed with. */
   secret(project: string, source: string): Promise<string | undefined>;
   close(): Promise<void>;
 }
@@ -199,7 +200,8 @@ export async function openLocal(
     caller: { call: (id, input) => instance.gateway.call(id, input, LOCAL) },
     secret: async (project, source) => {
       const [tenant] = (await instance.config.load()).tenants;
-      return tenant?.projects[project]?.sources[source]?.secret;
+      const found = tenant?.projects[project]?.sources[source];
+      return found === undefined ? undefined : signingSecret(found.secrets, Date.now());
     },
     close: () => instance.close(),
   };

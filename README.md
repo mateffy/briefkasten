@@ -27,6 +27,7 @@ at <https://briefkasten.fabrik.computer/docs>.
 | [`@briefkasten/adapter-posthog`](https://www.npmjs.com/package/@briefkasten/adapter-posthog)       | PostHog: Standard Webhooks-signed error tracking alerts                |
 | [`@briefkasten/adapter-nightwatch`](https://www.npmjs.com/package/@briefkasten/adapter-nightwatch) | Laravel Nightwatch: HMAC-verified issue webhooks                       |
 | [`@briefkasten/adapter-generic`](https://www.npmjs.com/package/@briefkasten/adapter-generic)       | Any authenticated POST becomes an event                                |
+| [`@briefkasten/presets`](https://www.npmjs.com/package/@briefkasten/presets)                       | Stripe, Slack, GitLab, Shopify and more as presets; every built-in adapter |
 
 Each package's own README, in [`packages/`](packages), has the details. Node 22 or newer
 (22.13 for the CLI and the Node gateway).

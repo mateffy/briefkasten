@@ -1,11 +1,12 @@
+import { ADAPTERS } from "@briefkasten/presets";
 import { recordOf, type Adapter, type AdapterRegistry } from "briefkasten";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 /**
- * Finds a source adapter by id on Node: the definitions a TypeScript config brought, else the
- * installed package `@briefkasten/adapter-<id>`, resolved from the config's directory first (where
+ * Finds a source adapter by id on Node: the built-in ones (`@briefkasten/presets`), the definitions
+ * a TypeScript config brought, else the installed package `@briefkasten/adapter-<id>`, resolved from the config's directory first (where
  * an installer links the packages) and then from briefkasten's own. The package exports its
  * definition as `adapter`.
  */
@@ -34,6 +35,7 @@ function resolveFrom(directories: readonly string[], name: string): string | und
 }
 
 export function nodeAdapterRegistry(options: {
+  /** A TypeScript config's own adapters; one with a built-in adapter's id takes its place. */
   readonly known?: readonly Adapter<unknown>[];
   /** Where to resolve adapter packages from, in order. */
   readonly from: readonly string[];
@@ -41,9 +43,13 @@ export function nodeAdapterRegistry(options: {
 }): AdapterRegistry {
   const load: ModuleImporter = options.importer ?? ((specifier) => import(specifier));
   const cache = new Map<string, Adapter<unknown> | undefined>(
-    (options.known ?? []).map((adapter) => [adapter.id, adapter]),
+    [...ADAPTERS, ...(options.known ?? [])].map((adapter) => [adapter.id, adapter]),
   );
   return {
+    list: () =>
+      Promise.resolve(
+        [...cache.values()].flatMap((adapter) => (adapter === undefined ? [] : [adapter])),
+      ),
     async resolve(id) {
       if (cache.has(id)) {
         return cache.get(id);

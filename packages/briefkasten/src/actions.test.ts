@@ -8,7 +8,7 @@ function bindings() {
     id: "fake",
     events: { push: z.object({}) },
     options: {},
-    secret: "s",
+    secrets: ["s"],
     definition: {
       id: "fake",
       optionsSchema: z.object({}),

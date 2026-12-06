@@ -6,7 +6,7 @@ import { applyMutation, type Keep, type Mutation } from "./mutations";
 type Shape = TenantShape<{ readonly ref: string }, string>;
 
 const keep: Keep<{ readonly ref: string }, string> = {
-  secret: (value, project, source) => ({ ref: `${project}/${source}=${value}` }),
+  secret: (value, project, source, at) => ({ ref: `${project}/${source}@${at}=${value}` }),
   token: (token) => token.tokenSha256,
 };
 
@@ -21,7 +21,13 @@ const token: Token = {
 const start: Shape = {
   projects: {
     app: {
-      sources: { gh: { adapter: "github", options: { repos: ["o/r"] }, secret: { ref: "old" } } },
+      sources: {
+        gh: {
+          adapter: "github",
+          options: { repos: ["o/r"] },
+          secrets: [{ value: { ref: "old" }, expiresAt: null }],
+        },
+      },
       routes: [],
     },
   },
@@ -68,11 +74,12 @@ describe("applyMutation", () => {
       adapter: "linear",
       options: {},
       secret: "s1",
+      at: 5,
     });
     expect(created.projects["app"]?.sources["lin"]).toEqual({
       adapter: "linear",
       options: {},
-      secret: { ref: "app/lin=s1" },
+      secrets: [{ value: { ref: "app/lin@5=s1" }, expiresAt: null }],
     });
     const again = {
       kind: "source.create",
@@ -81,6 +88,7 @@ describe("applyMutation", () => {
       adapter: "github",
       options: {},
       secret: "x",
+      at: 1,
     } as const;
     expect(code(again)).toBe("conflict");
     expect(code({ ...again, project: "nope" })).toBe("not_found");
@@ -96,13 +104,22 @@ describe("applyMutation", () => {
     expect(options.projects["app"]?.sources["gh"]).toEqual({
       adapter: "github",
       options: { repos: [] },
-      secret: { ref: "old" },
+      secrets: [{ value: { ref: "old" }, expiresAt: null }],
     });
-    const rotated = apply({ kind: "source.update", project: "app", source: "gh", secret: "new" });
+    const at = Date.parse("2026-12-06T12:00:00.000Z");
+    const rotated = apply({
+      kind: "source.update",
+      project: "app",
+      source: "gh",
+      rotate: { secret: "new", graceSeconds: 60, at },
+    });
     expect(rotated.projects["app"]?.sources["gh"]).toEqual({
       adapter: "github",
       options: { repos: ["o/r"] },
-      secret: { ref: "app/gh=new" },
+      secrets: [
+        { value: { ref: `app/gh@${at}=new` }, expiresAt: null },
+        { value: { ref: "old" }, expiresAt: "2026-12-06T12:01:00.000Z" },
+      ],
     });
     expect(code({ kind: "source.update", project: "app", source: "nope" })).toBe("not_found");
   });

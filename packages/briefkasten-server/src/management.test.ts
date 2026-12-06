@@ -1,3 +1,4 @@
+import { adapterRegistry } from "@briefkasten/presets";
 import {
   DeviceFlowError,
   canonicalJson,
@@ -19,7 +20,6 @@ import {
   personal,
   tenant,
   memoryConfig,
-  registry,
   settingsFor,
   tokenFor,
   world,
@@ -40,7 +40,7 @@ async function handlers(): Promise<Handlers> {
   const state = stateOf(await config.load());
   const { events, kv } = memoryStores();
   const runtime = { now: () => NOW, random: (size: number) => new Uint8Array(size) };
-  const instances = new Instances(registry([]));
+  const instances = new Instances(adapterRegistry([]), Date.now);
   const fanout = new Fanout();
   const budget = new Budget(events, runtime.now);
   return createHandlers({
@@ -48,13 +48,14 @@ async function handlers(): Promise<Handlers> {
     config,
     reload: () => Promise.resolve(),
     instances,
-    adapters: registry([]),
+    adapters: adapterRegistry([]),
     store: events,
     fanout,
     ingest: new Ingest({
       state: () => state,
       instances,
       store: events,
+      kv,
       fanout,
       limiter: new RateLimiter(runtime.now),
       budget,
@@ -130,7 +131,7 @@ async function keyPair(): Promise<{
 
 function desired(version: number, more: Partial<DesiredConfig> = {}): DesiredConfig {
   return {
-    schema: 1,
+    schema: 2,
     tenant: "t_new",
     version,
     issuedAt: "2026-12-03T09:00:00.000Z",
@@ -140,7 +141,14 @@ function desired(version: number, more: Partial<DesiredConfig> = {}): DesiredCon
     projects: [
       {
         name: "shop",
-        sources: [{ name: "github", adapter: "echo", options: {}, secret: "whsec_x" }],
+        sources: [
+          {
+            name: "github",
+            adapter: "echo",
+            options: {},
+            secrets: [{ value: "whsec_x", expiresAt: null }],
+          },
+        ],
         routes: [],
       },
     ],
@@ -162,7 +170,13 @@ async function budgeted(overLimit: "hold" | "refuse"): Promise<World> {
         limits: { ...UNLIMITED, eventsPerMonth: 1, overLimit },
         projects: {
           web: {
-            sources: { hook: { adapter: "echo", options: {}, secret: "s3cret" } },
+            sources: {
+              hook: {
+                adapter: "echo",
+                options: {},
+                secrets: [{ value: "s3cret", expiresAt: null }],
+              },
+            },
             routes: [],
           },
         },
@@ -418,11 +432,18 @@ describe("sources", () => {
         adapter: "echo",
         name: "linear",
         options: { label: "x" },
-        secret: "lin_given",
+        secret: "lin_wh_given_example",
       },
       MANAGER,
     );
-    expect(given.secret).toBe("lin_given");
+    expect(given.secret).toBe("lin_wh_given_example");
+    await expect(
+      self.gateway.call(
+        "sources.create",
+        { project: "web", adapter: "echo", name: "short", secret: "too-short" },
+        MANAGER,
+      ),
+    ).rejects.toThrow();
     expect(started).toEqual([
       "echo:https://hooks.example.com/hooks/web/echo",
       "linear:https://hooks.example.com/hooks/web/linear",
@@ -456,7 +477,12 @@ describe("sources", () => {
         tenant("default", {
           limits: { ...UNLIMITED, sources: 1 },
           projects: {
-            web: { sources: { hook: { adapter: "echo", options: {}, secret: "a" } }, routes: [] },
+            web: {
+              sources: {
+                hook: { adapter: "echo", options: {}, secrets: [{ value: "a", expiresAt: null }] },
+              },
+              routes: [],
+            },
           },
         }),
       ],
@@ -469,7 +495,12 @@ describe("sources", () => {
       tenants: [
         tenant("default", {
           projects: {
-            web: { sources: { hook: { adapter: "echo", options: {}, secret: "a" } }, routes: [] },
+            web: {
+              sources: {
+                hook: { adapter: "echo", options: {}, secrets: [{ value: "a", expiresAt: null }] },
+              },
+              routes: [],
+            },
             api: { sources: {}, routes: [] },
           },
         }),
@@ -495,6 +526,56 @@ describe("sources", () => {
     });
   });
 
+  it("keep their old secret verifying for the grace window of a rotation, and drop it with none", async () => {
+    const self = await personal();
+    const post = (secret: string): Promise<Response> =>
+      self.gateway.publicFetch(
+        new Request("https://hooks.example.com/hooks/web/hook", {
+          method: "POST",
+          headers: { "x-signature": secret },
+          body: JSON.stringify({ event: "ping", target: "a", body: {} }),
+        }),
+      );
+    const rotated = await self.gateway.call(
+      "sources.update",
+      { project: "web", source: "hook", rotateSecret: true, graceSeconds: 3600 },
+      MANAGER,
+    );
+    expect((await post(rotated.secret ?? "")).status).toBe(202);
+    expect((await post("s3cret")).status).toBe(202);
+    await self.gateway.call(
+      "sources.update",
+      { project: "web", source: "hook", secret: "another-secret-0001", graceSeconds: 0 },
+      MANAGER,
+    );
+    expect((await post("another-secret-0001")).status).toBe(202);
+    expect((await post(rotated.secret ?? "")).status).toBe(401);
+  });
+
+  it("send no sample when every secret expired", async () => {
+    const self = await personal({
+      tenants: [
+        tenant("default", {
+          projects: {
+            web: {
+              sources: {
+                hook: {
+                  adapter: "echo",
+                  options: {},
+                  secrets: [{ value: "old", expiresAt: "2000-01-01T00:00:00.000Z" }],
+                },
+              },
+              routes: [],
+            },
+          },
+        }),
+      ],
+    });
+    await expect(
+      self.gateway.call("sources.test", { project: "web", source: "hook" }, MANAGER),
+    ).rejects.toThrow("hook has no live secret: rotate it");
+  });
+
   it("change their options, rotate or set their secret, and are removed", async () => {
     const self = await personal();
     const rotated = await self.gateway.call(
@@ -505,7 +586,7 @@ describe("sources", () => {
     expect(rotated.secret).toMatch(/^whsec_/);
     const set = await self.gateway.call(
       "sources.update",
-      { project: "web", source: "hook", options: { label: "l" }, secret: "given" },
+      { project: "web", source: "hook", options: { label: "l" }, secret: "given-secret-0001" },
       MANAGER,
     );
     expect(set).toMatchObject({ options: { label: "l" }, secret: null });
@@ -546,6 +627,33 @@ describe("a source's test", () => {
       test: true,
       held: false,
     });
+    // Its fixed delivery id makes no repeat: a second test is published too, and the provider's
+    // own delivery of that id is not dropped.
+    const again = await self.gateway.call(
+      "sources.test",
+      { project: "web", source: "hook" },
+      MANAGER,
+    );
+    expect(again.event.id).not.toBe(event.id);
+    const real = delivery("s3cret", {
+      event: "ping",
+      target: "a",
+      body: {},
+      dedupe: { id: "sample-1", ttlSeconds: 60 },
+    });
+    const posted = await self.gateway.publicFetch(
+      new Request("https://hooks.example.com/hooks/web/hook", {
+        method: "POST",
+        headers: real.headers,
+        body: real.body,
+      }),
+    );
+    expect(posted.status).toBe(202);
+    expect((await self.store.list("default", { limit: 10 })).map((each) => each.target)).toEqual([
+      "a",
+      "sample",
+      "sample",
+    ]);
     await expect(
       self.gateway.call(
         "sources.test",
@@ -563,7 +671,12 @@ describe("a source's test", () => {
       tenants: [
         tenant("default", {
           projects: {
-            web: { sources: { any: { adapter: "loose", options: {}, secret: "a" } }, routes: [] },
+            web: {
+              sources: {
+                any: { adapter: "loose", options: {}, secrets: [{ value: "a", expiresAt: null }] },
+              },
+              routes: [],
+            },
           },
         }),
       ],
@@ -591,26 +704,29 @@ describe("adapters", () => {
       tenants: [
         tenant("default", {
           projects: {
-            web: { sources: { any: { adapter: "loose", options: {}, secret: "a" } }, routes: [] },
+            web: {
+              sources: {
+                any: { adapter: "loose", options: {}, secrets: [{ value: "a", expiresAt: null }] },
+                gone: { adapter: "gone", options: {}, secrets: [{ value: "b", expiresAt: null }] },
+              },
+              routes: [],
+            },
           },
         }),
       ],
     });
-    expect(await some.gateway.call("adapters.list", {}, MANAGER)).toEqual({
-      adapters: [{ id: "loose", name: "loose", samples: [] }],
+    const { adapters } = await some.gateway.call("adapters.list", {}, MANAGER);
+    expect(adapters.map((each) => each.id)).toEqual(["echo", "loose"]);
+    expect(adapters[0]).toMatchObject({
+      id: "echo",
+      name: "Echo",
+      category: "generic",
+      secret: { origin: "generated", format: "whsec" },
+      samples: [
+        { event: "ping", title: "A ping" },
+        { event: "nothing", title: "A delivery that makes no event" },
+      ],
     });
-    const echo = await personal();
-    const { adapters } = await echo.gateway.call("adapters.list", {}, MANAGER);
-    expect(adapters).toEqual([
-      {
-        id: "echo",
-        name: "Echo",
-        samples: [
-          { event: "ping", title: "A ping" },
-          { event: "nothing", title: "A delivery that makes no event" },
-        ],
-      },
-    ]);
   });
 });
 
@@ -835,8 +951,8 @@ describe("events", () => {
           projects: {
             web: {
               sources: {
-                hook: { adapter: "echo", options: {}, secret: "a" },
-                any: { adapter: "loose", options: {}, secret: "b" },
+                hook: { adapter: "echo", options: {}, secrets: [{ value: "a", expiresAt: null }] },
+                any: { adapter: "loose", options: {}, secrets: [{ value: "b", expiresAt: null }] },
               },
               routes: [],
             },
@@ -999,7 +1115,13 @@ describe("tenants", () => {
           limits: { ...UNLIMITED, eventsPerMonth: 1, overLimit: "hold" },
           projects: {
             shop: {
-              sources: { github: { adapter: "echo", options: {}, secret: "s3cret" } },
+              sources: {
+                github: {
+                  adapter: "echo",
+                  options: {},
+                  secrets: [{ value: "s3cret", expiresAt: null }],
+                },
+              },
               routes: [],
             },
           },

@@ -6,6 +6,7 @@ import {
   readBody,
   type ErrorCode,
   type EventStore,
+  type KeyValueStore,
   type MeterEntry,
   type NewEvent,
   type Runtime,
@@ -28,10 +29,13 @@ const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 const HTTP_BAD_REQUEST = 400;
 const REASON_LIMIT = 300;
+const MS_PER_SECOND = 1000;
 export interface IngestDeps {
   readonly state: () => GatewayState;
   readonly instances: Instances;
   readonly store: EventStore;
+  /** Where the delivery ids seen are kept for their de-duplication window. */
+  readonly kv: KeyValueStore;
   readonly fanout: Fanout;
   readonly limiter: RateLimiter;
   readonly budget: Budget;
@@ -106,6 +110,24 @@ export class Ingest {
       headers: keptHeaders(extra.headers),
       ...(extra.test === true ? { test: true } : {}),
     };
+  }
+
+  /**
+   * The delivery id of an event seen within its window, or nothing; the first time, the id is
+   * kept for the window. An event without one is never a repeat.
+   */
+  private async seen(ref: SourceRef, event: NewEvent): Promise<string | undefined> {
+    if (event.dedupe === undefined) {
+      return undefined;
+    }
+    const { id, ttlSeconds } = event.dedupe;
+    const key = `dedupe:${ref.tenant.name}/${ref.project}/${ref.name}/${id}`;
+    if ((await this.deps.kv.get(key)) !== undefined) {
+      return id;
+    }
+    const now = this.deps.runtime.now();
+    await this.deps.kv.put(key, String(now), now + ttlSeconds * MS_PER_SECOND);
+    return undefined;
   }
 
   /** Publishes an event as if the source had received it (the API's `emit`); answers its id. */
@@ -239,6 +261,15 @@ export class Ingest {
     }
     const kept: StoredEvent[] = [];
     for (const each of result.events) {
+      // A test sample is never a repeat, and is not remembered as one: a sample's id is fixed
+      // (a fixture's), so `sources.test` would otherwise work once, and later drop the
+      // provider's own delivery of that id.
+      const repeated = test ? undefined : await this.seen(ref, each);
+      if (repeated !== undefined) {
+        // The provider sent this delivery before (a retry): acknowledged, not published again.
+        this.deps.log(`${where}: ${each.event} ${repeated} seen before, not published`);
+        continue;
+      }
       const event = this.stored(ref, adapter.id, each, {
         verification: { ok: true, method: adapter.id, reason: null },
         held,

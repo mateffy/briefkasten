@@ -1,3 +1,4 @@
+import { adapterRegistry } from "@briefkasten/presets";
 import {
   BriefkastenError,
   WS_PROTOCOL,
@@ -15,7 +16,6 @@ import {
   multi,
   outbox,
   personal,
-  registry,
   settingsFor,
   tenant,
   tokenFor,
@@ -455,8 +455,8 @@ describe("the gateway's life", () => {
           projects: {
             web: {
               sources: {
-                hook: { adapter: "echo", options: {}, secret: "a" },
-                broken: { adapter: "echo", options: {}, secret: "b" },
+                hook: { adapter: "echo", options: {}, secrets: [{ value: "a", expiresAt: null }] },
+                broken: { adapter: "echo", options: {}, secrets: [{ value: "b", expiresAt: null }] },
               },
               routes: [],
             },
@@ -514,7 +514,7 @@ describe("the gateway's life", () => {
       config: memoryConfig(settings, [tenant("default")]),
       store,
       kv,
-      adapters: registry([echoAdapter()]),
+      adapters: adapterRegistry([echoAdapter()]),
       runtime: { now: () => 10 * 86_400_000, random: (size) => new Uint8Array(size) },
       log: (line) => logs.push(line),
     });
@@ -532,7 +532,7 @@ describe("the gateway's life", () => {
     const settings = await settingsFor({ mode: "personal" });
     const config = memoryConfig(settings, [tenant("default")]);
     const { events, kv } = memoryStores();
-    const gateway = await createGateway({ config, store: events, kv, adapters: registry([]) });
+    const gateway = await createGateway({ config, store: events, kv, adapters: adapterRegistry([]) });
     expect(gateway.hooks()).toEqual([]);
     await config.apply("default", { kind: "project.create", project: "web" });
     await config.apply("default", {
@@ -542,6 +542,7 @@ describe("the gateway's life", () => {
       adapter: "echo",
       options: {},
       secret: "s",
+      at: 0,
     });
     await gateway.reload();
     expect(gateway.hooks()).toHaveLength(1);

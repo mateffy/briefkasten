@@ -9,7 +9,7 @@ describe("github samples", () => {
   it("every sample passes the adapter's own verification and yields its event", async () => {
     const instance = adapter.create(
       adapter.optionsSchema.parse({ auth: { kind: "token", token: "t" } }),
-      { tenant: "t", project: "p", source: "gh", secret: context.secret },
+      { tenant: "t", project: "p", source: "gh", secrets: [context.secret] },
     );
     for (const sample of samples) {
       const delivery = await sample.delivery(context);
@@ -30,7 +30,7 @@ describe("github samples", () => {
   it("is signed with the secret: another secret fails", async () => {
     const instance = adapter.create(
       adapter.optionsSchema.parse({ auth: { kind: "token", token: "t" } }),
-      { tenant: "t", project: "p", source: "gh", secret: "other" },
+      { tenant: "t", project: "p", source: "gh", secrets: ["other"] },
     );
     const [first] = samples;
     const delivery = await first?.delivery(context);
@@ -51,7 +51,7 @@ describe("github samples", () => {
 describe("github builders, embedded", () => {
   it("every builder's delivery, sent signed, is verified by an embedded app and runs its handlers", async () => {
     const secret = "whsec_github";
-    const hooks = briefkasten({ sources: { gh: github({ secret }) }, log: () => undefined });
+    const hooks = briefkasten({ sources: { gh: github({ secrets: [secret] }) }, log: () => undefined });
     const titles: string[] = [];
     const events: string[] = [];
     hooks.on("gh:pull_request.opened", (event) => {
@@ -64,7 +64,7 @@ describe("github builders, embedded", () => {
       events.push(event.event);
     });
     for (const sample of samples) {
-      const delivery = await sample.delivery({ secret, now: Date.now(), id: "d1" });
+      const delivery = await sample.delivery({ secret, now: Date.now(), id: `d-${sample.event}` });
       const answer = await hooks.fetch(
         new Request("https://app.example/webhooks/gh", {
           method: "POST",

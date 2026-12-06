@@ -15,7 +15,7 @@ import { github } from "@briefkasten/adapter-github";
 
 const hooks = briefkasten({
   sources: {
-    github: github({ secret: process.env.GITHUB_WEBHOOK_SECRET ?? "", repos: ["acme/shop"] }),
+    github: github({ secrets: [process.env.GITHUB_WEBHOOK_SECRET ?? ""], repos: ["acme/shop"] }),
   },
 });
 

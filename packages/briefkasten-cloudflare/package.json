@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/cloudflare",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "briefkasten on Cloudflare: the gateway as a Worker, one Durable Object per tenant, hibernating WebSockets",
   "keywords": [
     "briefkasten",
@@ -49,17 +49,13 @@
     "dev": "wrangler dev --env dev"
   },
   "dependencies": {
-    "@briefkasten/adapter-generic": "workspace:*",
-    "@briefkasten/adapter-github": "workspace:*",
-    "@briefkasten/adapter-linear": "workspace:*",
-    "@briefkasten/adapter-nightwatch": "workspace:*",
-    "@briefkasten/adapter-posthog": "workspace:*",
-    "@briefkasten/adapter-sentry": "workspace:*",
+    "@briefkasten/presets": "workspace:*",
     "@briefkasten/server": "workspace:*",
     "briefkasten": "workspace:*",
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@briefkasten/adapter-github": "workspace:*",
     "@types/node": "^22.0.0",
     "@vitest/coverage-v8": "4.1.11",
     "tsdown": "^0.22.3",

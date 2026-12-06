@@ -8,7 +8,7 @@ describe("generic samples", () => {
     const context = { secret: "whsec_test", now: Date.parse("2026-12-03T12:00:00Z"), id: "dlv_1" };
     const instance = adapter.create(
       {},
-      { tenant: "t", project: "p", source: "hook", secret: context.secret },
+      { tenant: "t", project: "p", source: "hook", secrets: [context.secret] },
     );
     const events: string[] = [];
     for (const sample of samples) {
@@ -30,17 +30,17 @@ describe("generic samples", () => {
 });
 
 describe("generic builders", () => {
-  it("stamp the time a delivery is sent, unless the payload names one", () => {
+  it("stamp the time a delivery is sent, unless the payload names one", async () => {
     const context = { secret: "s", now: Date.parse("2026-12-03T10:00:30Z"), id: "d1" };
     const cron = deliveries.cron.ran();
-    expect(JSON.parse(cron.sign(cron.payload, context).body)).toEqual({
+    expect(JSON.parse((await cron.sign(cron.payload, context)).body)).toEqual({
       job: "nightly-backup",
       status: "ok",
       bytes: 48_211_904,
       ranAt: "2026-12-03T10:00:30.000Z",
     });
     const deploy = withValues(deliveries.deploy.finished(), { finishedAt: "2026-12-01T00:00:00Z" });
-    expect(JSON.parse(deploy.sign(deploy.payload, context).body)).toMatchObject({
+    expect(JSON.parse((await deploy.sign(deploy.payload, context)).body)).toMatchObject({
       finishedAt: "2026-12-01T00:00:00Z",
     });
   });
@@ -49,7 +49,7 @@ describe("generic builders", () => {
 describe("generic builders, embedded", () => {
   it("every builder's delivery, sent signed, is verified by an embedded app and runs its handlers", async () => {
     const secret = "whsec_generic";
-    const hooks = briefkasten({ sources: { hook: generic({ secret }) }, log: () => undefined });
+    const hooks = briefkasten({ sources: { hook: generic({ secrets: [secret] }) }, log: () => undefined });
     const titles: string[] = [];
     const events: string[] = [];
     hooks.on("hook:deploy.finished", (event) => {

@@ -25,7 +25,7 @@ function request(
 function instance(): AdapterInstance {
   return adapter.create(
     {},
-    { tenant: "default", project: "default", source: "ci", secret: SECRET },
+    { tenant: "default", project: "default", source: "ci", secrets: [SECRET] },
   );
 }
 
@@ -88,8 +88,8 @@ describe("generic adapter", () => {
   });
 
   it("builds a binding with the secret beside its options", () => {
-    const binding = generic({ secret: SECRET });
-    expect(binding.secret).toBe(SECRET);
+    const binding = generic({ secrets: [SECRET] });
+    expect(binding.secrets).toEqual([{ value: SECRET, expiresAt: null }]);
     expect(binding.options).toEqual({});
     expect(binding.definition).toBe(adapter);
     expect(adapter.arbitraryEvents).toBe(true);

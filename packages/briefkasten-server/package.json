@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/server",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "The briefkasten gateway (createGateway): hooks, the management API and the event stream, with a Node runtime over node:sqlite (@briefkasten/server/node)",
   "keywords": [
     "briefkasten",
@@ -51,6 +51,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@briefkasten/presets": "workspace:*",
     "briefkasten": "workspace:*",
     "zod": "^4.4.3"
   },

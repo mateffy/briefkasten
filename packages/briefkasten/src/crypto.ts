@@ -58,18 +58,6 @@ export function base62Token(prefix: string, random: (size: number) => Uint8Array
   return `${prefix}_${text}`;
 }
 
-/**
- * A source's signing secret: `whsec_` and 32 random bytes in standard base64, a Standard Webhooks
- * secret. Every provider takes it as text; one that signs Standard Webhooks (PostHog) decodes it.
- */
-export function sourceSecret(random: (size: number) => Uint8Array): string {
-  let binary = "";
-  for (const byte of random(TOKEN_BYTES)) {
-    binary += String.fromCharCode(byte);
-  }
-  return `whsec_${btoa(binary)}`;
-}
-
 /** The platform's random bytes. */
 export function randomBytes(size: number): Uint8Array {
   return crypto.getRandomValues(new Uint8Array(size));

@@ -42,6 +42,9 @@ describe("the Node adapter registry", () => {
     expect((await registry.resolve("more"))?.id).toBe("more");
     expect(await registry.resolve("none")).toBeUndefined();
     expect(loaded).toHaveLength(2);
+    const listed = (await registry.list()).map((adapter) => adapter.id);
+    expect(listed).toEqual(expect.arrayContaining(["github", "stripe", "echo", "fake", "more"]));
+    expect(listed).not.toContain("none");
   });
 
   it("refuses a package whose adapter is not one, or is another adapter's", async () => {

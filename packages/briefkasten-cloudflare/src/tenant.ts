@@ -8,7 +8,7 @@ import {
   type Tenant,
 } from "briefkasten";
 import { createGateway, sqlStores, type Gateway, type SqlStores } from "@briefkasten/server";
-import { bundledAdapters } from "./adapters";
+import { adapterRegistry } from "@briefkasten/presets";
 import { pushedConfigSource } from "./config";
 import { directoryClient, type DirectoryClient } from "./directory";
 import { analyticsMeter } from "./meter";
@@ -163,7 +163,8 @@ export class TenantHost {
       config,
       store: analyticsMeter(events, env.USAGE),
       kv,
-      adapters: bundledAdapters(),
+      // A Worker cannot install a package at run time: its adapters are the built-in ones.
+      adapters: adapterRegistry(),
       log: this.log,
       runtime: { now: this.now, random: (size) => crypto.getRandomValues(new Uint8Array(size)) },
       ...(env.VERSION === undefined ? {} : { version: env.VERSION }),

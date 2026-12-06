@@ -8,7 +8,7 @@ describe("linear samples", () => {
     const context = { secret: "lin_wh_test", now: Date.now(), id: "dlv_1" };
     const instance = adapter.create(
       {},
-      { tenant: "t", project: "p", source: "linear", secret: context.secret },
+      { tenant: "t", project: "p", source: "linear", secrets: [context.secret] },
     );
     const events: string[] = [];
     for (const sample of samples) {
@@ -33,7 +33,7 @@ describe("linear samples", () => {
 describe("linear builders, embedded", () => {
   it("every builder's delivery, sent signed, is verified by an embedded app and runs its handlers", async () => {
     const secret = "lin_wh_test";
-    const hooks = briefkasten({ sources: { lin: linear({ secret }) }, log: () => undefined });
+    const hooks = briefkasten({ sources: { lin: linear({ secrets: [secret] }) }, log: () => undefined });
     const titles: string[] = [];
     const events: string[] = [];
     hooks.on("lin:issue", (event) => {

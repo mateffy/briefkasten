@@ -16,16 +16,18 @@ import {
   type TenantAdmin,
 } from "briefkasten";
 import { z } from "zod";
+import { TENANT_PREFIX, migrateTenants } from "./migrations";
 
 /**
  * The config sources of a `multi` instance: its settings come from its file, its tenants from a
  * store. Either the instance keeps them itself (a control plane pushes them through the API, and
  * tenants are created and changed through it), or it pulls them from a control plane and only
  * routes by them. Both keep the last accepted tenants in the key-value store, so the instance
- * keeps routing when the control plane is down.
+ * keeps routing when the control plane is down. Before either reads or writes a tenant, the
+ * store's tenants are migrated to the newest schema (`./migrations`), once.
  */
 
-const PREFIX = "tenant:";
+const PREFIX = TENANT_PREFIX;
 
 const StoredTenant = z.object({
   name: z.string(),
@@ -42,7 +44,7 @@ const StoredTenant = z.object({
         z.object({
           adapter: z.string(),
           options: z.record(z.string(), z.unknown()),
-          secret: z.string(),
+          secrets: z.array(z.object({ value: z.string(), expiresAt: z.string().nullable() })),
         }),
       ),
       routes: z.array(Route),
@@ -72,31 +74,46 @@ function keep(kv: KeyValueStore, tenant: Tenant): Promise<void> {
   return kv.put(`${PREFIX}${tenant.name}`, JSON.stringify(tenant));
 }
 
+/** The store, its tenants migrated first: once, however many calls wait for it. */
+function migrated(kv: KeyValueStore): () => Promise<KeyValueStore> {
+  let done: Promise<void> | undefined;
+  return async () => {
+    done ??= migrateTenants(kv);
+    await done;
+    return kv;
+  };
+}
+
 /** Tenants the instance keeps itself, changed through the management API. */
 export function storeConfigSource(options: {
   readonly settings: () => Promise<Settings>;
   readonly kv: KeyValueStore;
 }): ConfigSource {
-  const { kv } = options;
+  const store = migrated(options.kv);
   const tenants: TenantAdmin = {
-    create: (tenant) => keep(kv, tenant),
+    create: async (tenant) => keep(await store(), tenant),
     async update(name, patch) {
+      const kv = await store();
       const tenant = await storedTenant(kv, name);
       await keep(kv, { ...tenant, ...patch, version: tenant.version + 1 });
     },
     async delete(name) {
-      await kv.delete(`${PREFIX}${name}`);
+      await (await store()).delete(`${PREFIX}${name}`);
     },
     async replace(config) {
       const tenant = tenantOfDesired(config);
-      await keep(kv, tenant);
+      await keep(await store(), tenant);
       return tenant.version;
     },
   };
   return {
-    load: async () => ({ settings: await options.settings(), tenants: await storedTenants(kv) }),
+    load: async () => ({
+      settings: await options.settings(),
+      tenants: await storedTenants(await store()),
+    }),
     readOnly: () => Promise.resolve(undefined),
     async apply(name, mutation) {
+      const kv = await store();
       const tenant = await storedTenant(kv, name);
       const shape = applyMutation(tenant, mutation, {
         secret: (value) => value,
@@ -122,10 +139,10 @@ export function pulledConfigSource(options: {
   readonly fetch?: (request: Request) => Promise<Response>;
   readonly log: (message: string) => void;
 }): ConfigSource {
-  const { kv } = options;
+  const store = migrated(options.kv);
   const send = options.fetch ?? ((request: Request): Promise<Response> => fetch(request));
 
-  async function pull(settings: Settings): Promise<void> {
+  async function pull(settings: Settings, kv: KeyValueStore): Promise<void> {
     const request = new Request(options.url, {
       headers: options.token === undefined ? {} : { authorization: `Bearer ${options.token}` },
     });
@@ -151,8 +168,9 @@ export function pulledConfigSource(options: {
   return {
     async load() {
       const settings = await options.settings();
+      const kv = await store();
       try {
-        await pull(settings);
+        await pull(settings, kv);
       } catch (error) {
         // Keep routing on the last accepted tenants while the control plane is away.
         options.log(

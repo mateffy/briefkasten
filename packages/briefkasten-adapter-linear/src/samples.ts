@@ -1,11 +1,12 @@
 import {
   builtSample,
+  signerOf,
   type AdapterSample,
   type DeliveryBuilder,
   type DeliveryFields,
   type WebhookDelivery,
 } from "briefkasten";
-import { createHmac } from "node:crypto";
+import { linearPreset } from "./preset";
 
 /**
  * Linear's deliveries, typed: a builder per event makes a realistic payload with the fields a
@@ -29,25 +30,16 @@ const ACTOR = {
 };
 const ORGANIZATION = "4d1c9a2b-8e7f-4a6b-b3c2-1d0e9f8a7b6c";
 
-/** Signs a payload as Linear does, stamping it with the time it is sent. */
+const sign = signerOf(linearPreset.spec);
+
+/** Signs a payload as Linear does (the preset's signer stamps `webhookTimestamp`). */
 function signer(type: string): WebhookDelivery["sign"] {
-  return (payload, context) => {
-    const body = JSON.stringify({
-      ...payload,
-      organizationId: ORGANIZATION,
-      webhookTimestamp: context.now,
+  return (payload, context) =>
+    sign({ ...payload, organizationId: ORGANIZATION }, context, {
+      "user-agent": "Linear-Webhook",
+      "linear-event": type,
+      "linear-delivery": context.id,
     });
-    return {
-      headers: {
-        "content-type": "application/json",
-        "user-agent": "Linear-Webhook",
-        "linear-event": type,
-        "linear-delivery": context.id,
-        "linear-signature": createHmac("sha256", context.secret).update(body).digest("hex"),
-      },
-      body,
-    };
-  };
 }
 
 const NOW = "2026-12-03T12:00:00.000Z";

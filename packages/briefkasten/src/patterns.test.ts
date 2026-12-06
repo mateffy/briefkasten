@@ -21,7 +21,7 @@ describe("patterns", () => {
     >();
     expectTypeOf<BodyOf<Tables, "anything">>().toEqualTypeOf<Readonly<Record<string, unknown>>>();
     expectTypeOf<BodyOf<Tables, readonly ["shop:ping"]>["zen"]>().toEqualTypeOf<string>();
-    const sources = { shop: acme({ secret: "s" }) };
+    const sources = { shop: acme({ secrets: ["s"] }) };
     expectTypeOf<TablesOf<typeof sources>>().toEqualTypeOf<{
       readonly shop: typeof acmeEvents;
     }>();

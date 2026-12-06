@@ -12,6 +12,7 @@ import {
   Scope,
   Sha256,
   type ProjectShape,
+  type SourceShape,
   type Tenant,
   type TenantShape,
   type Token,
@@ -19,6 +20,7 @@ import {
 } from "./model";
 import { MODES, hookPath, type HookPath } from "./modes";
 import { sha256Hex } from "./crypto";
+import type { StoredSecret } from "./secrets";
 
 /**
  * The config document: what a `briefkasten.config.json` holds, and what a
@@ -87,10 +89,18 @@ export const ControlPlaneDocument = z.object({
 
 export const LimitsDocument = Limits.partial();
 
+/** One of a source's secrets in a file: the value, or one being rotated out, with its expiry. */
+export const SecretEntry = z.union([
+  SecretValue,
+  z.strictObject({ value: SecretValue, expiresAt: z.iso.datetime({ offset: true }) }),
+]);
+export type SecretEntry = z.infer<typeof SecretEntry>;
+
 export const SourceDocument = z.object({
   adapter: z.string().min(1),
   options: z.record(z.string(), z.unknown()).default({}),
-  secret: SecretValue,
+  /** Newest first: a delivery passes when any live one verifies it. */
+  secrets: z.array(SecretEntry).min(1),
 });
 export type SourceDocument = z.infer<typeof SourceDocument>;
 
@@ -170,12 +180,50 @@ export function parseDocument(input: unknown, where: string): ConfigDocument {
   return parsed.data;
 }
 
+/** A secret of a file as a source keeps it. */
+function storedOf(entry: SecretEntry): StoredSecret<SecretValue> {
+  return typeof entry === "object" && "value" in entry
+    ? { value: entry.value, expiresAt: entry.expiresAt }
+    : { value: entry, expiresAt: null };
+}
+
+/** A source's secret as a file writes it: the value alone, unless it is being rotated out. */
+function entryOf(secret: StoredSecret<SecretValue>): SecretEntry {
+  return secret.expiresAt === null
+    ? secret.value
+    : { value: secret.value, expiresAt: secret.expiresAt };
+}
+
+function projectShapeOf(project: {
+  readonly sources: Readonly<Record<string, SourceDocument>>;
+  readonly routes: readonly Route[];
+}): ProjectShape<SecretValue> {
+  return {
+    sources: Object.fromEntries(
+      Object.entries(project.sources).map(([name, source]) => [
+        name,
+        { adapter: source.adapter, options: source.options, secrets: source.secrets.map(storedOf) },
+      ]),
+    ),
+    routes: project.routes,
+  };
+}
+
 /** The tenant part of a document, in the shape mutations edit. */
 export function shapeOf(document: ConfigDocument): TenantShape<SecretValue, TokenDocument> {
-  const projects: Readonly<Record<string, ProjectShape<SecretValue>>> = MODES[document.mode]
-    .projects
-    ? (document.projects ?? {})
-    : { [DEFAULT_PROJECT]: { sources: document.sources ?? {}, routes: document.routes ?? [] } };
+  const projects = MODES[document.mode].projects
+    ? Object.fromEntries(
+        Object.entries(document.projects ?? {}).map(([name, project]) => [
+          name,
+          projectShapeOf(project),
+        ]),
+      )
+    : {
+        [DEFAULT_PROJECT]: projectShapeOf({
+          sources: document.sources ?? {},
+          routes: document.routes ?? [],
+        }),
+      };
   return { projects, tokens: document.tokens ?? {} };
 }
 
@@ -214,7 +262,11 @@ function sourcesDocument(project: ProjectShape<SecretValue>): Record<string, Sou
   return Object.fromEntries(
     Object.entries(project.sources).map(([name, source]) => [
       name,
-      { adapter: source.adapter, options: { ...source.options }, secret: source.secret },
+      {
+        adapter: source.adapter,
+        options: { ...source.options },
+        secrets: source.secrets.map(entryOf),
+      },
     ]),
   );
 }
@@ -357,16 +409,16 @@ export async function fileTenantOf(
   const shape = shapeOf(document);
   const projects: Record<string, ProjectShape<string>> = {};
   for (const [project, value] of Object.entries(shape.projects)) {
-    const sources: Record<
-      string,
-      { adapter: string; options: Record<string, unknown>; secret: string }
-    > = {};
+    const sources: Record<string, SourceShape<string>> = {};
     for (const [source, each] of Object.entries(value.sources)) {
-      sources[source] = {
-        adapter: each.adapter,
-        options: { ...each.options },
-        secret: await resolve(each.secret, `${project}/${source}.secret`),
-      };
+      const secrets: StoredSecret<string>[] = [];
+      for (const [index, secret] of each.secrets.entries()) {
+        secrets.push({
+          value: await resolve(secret.value, `${project}/${source}.secrets[${index}]`),
+          expiresAt: secret.expiresAt,
+        });
+      }
+      sources[source] = { adapter: each.adapter, options: { ...each.options }, secrets };
     }
     projects[project] = { sources, routes: value.routes };
   }

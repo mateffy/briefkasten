@@ -26,7 +26,7 @@ function makeBinding() {
     id: "fake",
     events,
     options: { token: "t" },
-    secret: "whsec",
+    secrets: ["whsec"],
     definition,
     actions: {
       touch: {
@@ -85,7 +85,7 @@ describe("defineBriefkasten", () => {
       server: { port: 4000, publicUrl: "http://gw.example" },
       projects: {
         app: {
-          sources: { gh: { adapter: "fake", options: { token: "t" }, secret: "whsec" } },
+          sources: { gh: { adapter: "fake", options: { token: "t" }, secrets: ["whsec"] } },
           routes: [],
         },
       },

@@ -1,5 +1,6 @@
 import {
   builtSample,
+  signerOf,
   type AdapterSample,
   type DeliveryBuilder,
   type DeliveryFields,
@@ -8,9 +9,11 @@ import {
 /**
  * What a script or a cron job posts to a generic source, typed: a builder per example event
  * makes its payload with the fields a caller gives (`repo` is the service), stamped with the
- * time it is sent (unless the payload names one), sent with the source's secret as the bearer
- * token the generic adapter checks, and the event and target in its headers.
+ * time it is sent (unless the payload names one), signed by the generic spec's signer (the
+ * source's secret as the bearer token), and the event and target in its headers.
  */
+
+const sign = signerOf({});
 
 function delivery(
   event: string,
@@ -22,16 +25,12 @@ function delivery(
     adapter: "generic",
     event,
     payload,
-    sign: (signed, context) => ({
-      headers: {
-        "content-type": "application/json",
+    sign: (signed, context) =>
+      sign({ [stamp]: new Date(context.now).toISOString(), ...signed }, context, {
         "user-agent": "curl/8.11.0",
-        authorization: `Bearer ${context.secret}`,
         "x-briefkasten-event": event,
         "x-briefkasten-target": target,
-      },
-      body: JSON.stringify({ [stamp]: new Date(context.now).toISOString(), ...signed }),
-    }),
+      }),
   };
 }
 

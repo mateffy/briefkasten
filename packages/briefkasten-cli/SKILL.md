@@ -95,17 +95,17 @@ briefkasten source add github --project acme-shop --name shop --json
 ```
 
 `source add --json` answers the `hookUrl` and the `secret`. The secret appears in this answer only: read it into a variable in the same command that uses it, and never print it.
-`briefkasten source ls --project acme-shop --json` shows the hook URLs again, but never the secrets. `briefkasten source rotate shop --project acme-shop` makes a new secret, which the provider then needs too.
+`briefkasten source ls --project acme-shop --json` shows the hook URLs again, but never the secrets. `briefkasten source rotate shop --project acme-shop` makes a new secret, which the provider then needs too; the old one keeps verifying for a day (`--grace 1h`, or `--grace 0` to drop it now), so deliveries signed with it are not lost while you switch. `briefkasten adapters` lists every adapter (Stripe, Slack, GitLab, Shopify, … and `generic`); `briefkasten adapters stripe` shows one's setup steps and which secret to paste where.
 `--name` names the source (by default, the adapter's name), so one project can have several sources of one adapter. Names are lower-case letters, digits and dashes.
 
-| Provider | Adapter | Who makes the secret | Where the webhook is set up |
-| --- | --- | --- | --- |
-| GitHub | `github` | briefkasten | you, with `gh api` (below); or repository **Settings → Webhooks → Add webhook** |
-| Linear | `linear` | Linear | **Settings → API → Webhooks → New webhook** |
-| Sentry | `sentry` | Sentry (the Client Secret) | **Settings → Developer Settings → Custom Integrations → Create New Integration → Internal Integration** |
-| PostHog | `posthog` | briefkasten (`whsec_…`) | **Error tracking → Configuration → Alerting**, add a notification, pick **HTTP Webhook** |
-| Nightwatch | `nightwatch` | Nightwatch | the application's **Issues settings → Webhooks** |
-| Anything else | `generic` | briefkasten | the sender posts with `Authorization: Bearer <secret>` |
+| Provider      | Adapter      | Who makes the secret       | Where the webhook is set up                                                                             |
+| ------------- | ------------ | -------------------------- | ------------------------------------------------------------------------------------------------------- |
+| GitHub        | `github`     | briefkasten                | you, with `gh api` (below); or repository **Settings → Webhooks → Add webhook**                         |
+| Linear        | `linear`     | Linear                     | **Settings → API → Webhooks → New webhook**                                                             |
+| Sentry        | `sentry`     | Sentry (the Client Secret) | **Settings → Developer Settings → Custom Integrations → Create New Integration → Internal Integration** |
+| PostHog       | `posthog`    | briefkasten (`whsec_…`)    | **Error tracking → Configuration → Alerting**, add a notification, pick **HTTP Webhook**                |
+| Nightwatch    | `nightwatch` | Nightwatch                 | the application's **Issues settings → Webhooks**                                                        |
+| Anything else | `generic`    | briefkasten                | the sender posts with `Authorization: Bearer <secret>`                                                  |
 
 ### GitHub: create the repository webhook yourself
 
@@ -136,14 +136,14 @@ GitHub sends a `ping` at once; it shows up as an event with the target `acme/sho
 
 **Choose GitHub events.** Subscribe to only what you need. Each event is GitHub's `X-GitHub-Event` plus the payload's `action`:
 
-| You want | Subscribe to | Events you get | Target |
-| --- | --- | --- | --- |
-| pull requests opened, closed, merged | `pull_request` | `pull_request.opened`, `pull_request.closed` (merged: `body.pull_request.merged`), … | `owner/repo:pull:<n>` |
-| reviews and review comments | `pull_request_review`, `pull_request_review_comment`, `pull_request_review_thread` | `pull_request_review.submitted`, `pull_request_review_comment.created`, … | `owner/repo:pull:<n>` |
-| comments on pull requests and issues | `issue_comment` | `issue_comment.created`, … | `owner/repo:pull:<n>` or `owner/repo:issue:<n>` |
-| CI results | `check_suite`, `check_run`, `workflow_run`, `status` | `check_suite.completed`, `check_run.completed`, `workflow_run.completed`, `status` | `owner/repo:pull:<n>` for a check on one pull request, else `owner/repo:commit:<sha>`; `owner/repo:run:<id>` for a workflow run |
-| pushes | `push` | `push` | `owner/repo:<ref>` |
-| issues | `issues` | `issues.opened`, `issues.closed`, … | `owner/repo:issue:<n>` |
+| You want                             | Subscribe to                                                                       | Events you get                                                                       | Target                                                                                                                          |
+| ------------------------------------ | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| pull requests opened, closed, merged | `pull_request`                                                                     | `pull_request.opened`, `pull_request.closed` (merged: `body.pull_request.merged`), … | `owner/repo:pull:<n>`                                                                                                           |
+| reviews and review comments          | `pull_request_review`, `pull_request_review_comment`, `pull_request_review_thread` | `pull_request_review.submitted`, `pull_request_review_comment.created`, …            | `owner/repo:pull:<n>`                                                                                                           |
+| comments on pull requests and issues | `issue_comment`                                                                    | `issue_comment.created`, …                                                           | `owner/repo:pull:<n>` or `owner/repo:issue:<n>`                                                                                 |
+| CI results                           | `check_suite`, `check_run`, `workflow_run`, `status`                               | `check_suite.completed`, `check_run.completed`, `workflow_run.completed`, `status`   | `owner/repo:pull:<n>` for a check on one pull request, else `owner/repo:commit:<sha>`; `owner/repo:run:<id>` for a workflow run |
+| pushes                               | `push`                                                                             | `push`                                                                               | `owner/repo:<ref>`                                                                                                              |
+| issues                               | `issues`                                                                           | `issues.opened`, `issues.closed`, …                                                  | `owner/repo:issue:<n>`                                                                                                          |
 
 GitHub events not in this table are acknowledged but make no event.
 
@@ -184,7 +184,14 @@ briefkasten source add posthog --project acme-shop
 Then, in PostHog: **Error tracking → Configuration → Alerting**, add a notification ("Issue created", "Issue reopened", …), pick **HTTP Webhook**. Webhook URL: the hook URL. Method: `POST`. Signing secret: the `whsec_…` value. Use this JSON body:
 
 ```json
-{ "event": "{event.event}", "issue": "{event.distinct_id}", "project": "{project.id}", "title": "{event.properties.name}", "status": "{event.properties.status}", "fingerprint": "{event.properties.fingerprint}" }
+{
+  "event": "{event.event}",
+  "issue": "{event.distinct_id}",
+  "project": "{project.id}",
+  "title": "{event.properties.name}",
+  "status": "{event.properties.status}",
+  "fingerprint": "{event.properties.fingerprint}"
+}
 ```
 
 Each alert becomes an `error` event, with `body.action` `created`, `reopened`, `resolved`, …, and the target `<project id>.<issue id>`.
@@ -258,16 +265,16 @@ Standard error has one JSON status line for each thing that happens: `{"type":"r
 
 Targets can contain `:` (`acme/shop:pull:42`), so a pattern that names the event after an unknown target needs `**`.
 
-| Filter | Matches |
-| --- | --- |
-| `shop:pull_request.closed` | closed pull requests from the source `shop` |
-| `*:github:**` | every GitHub event |
-| `*:github:**:pull_request.closed` | every closed pull request |
-| `*:github:*:acme/shop:pull:42:**` | everything about pull request 42 of `acme/shop` |
-| `*:github:*:acme/shop:pull:42:check_*.completed` | its finished checks |
-| `acme-shop:linear:*:DEV-42:issue` | changes to Linear issue DEV-42 |
-| `*:sentry:**:issue.created` | new Sentry issues |
-| `deploys:**` | everything from the source `deploys` |
+| Filter                                           | Matches                                         |
+| ------------------------------------------------ | ----------------------------------------------- |
+| `shop:pull_request.closed`                       | closed pull requests from the source `shop`     |
+| `*:github:**`                                    | every GitHub event                              |
+| `*:github:**:pull_request.closed`                | every closed pull request                       |
+| `*:github:*:acme/shop:pull:42:**`                | everything about pull request 42 of `acme/shop` |
+| `*:github:*:acme/shop:pull:42:check_*.completed` | its finished checks                             |
+| `acme-shop:linear:*:DEV-42:issue`                | changes to Linear issue DEV-42                  |
+| `*:sentry:**:issue.created`                      | new Sentry issues                               |
+| `deploys:**`                                     | everything from the source `deploys`            |
 
 The gateway filters, so only matching events travel.
 
@@ -332,11 +339,11 @@ The local server gets briefkasten's event, already verified, not the provider's 
 
 ## 4. Routes and subscribers
 
-| Who receives | Use |
-| --- | --- |
-| you, on this machine, while you work | your sign-in: `briefkasten listen` needs nothing else |
-| a server, a CI job or another agent that only receives | a **subscriber token** |
-| a script or CI job that changes projects and sources | a **management token**, with only the scopes it needs |
+| Who receives                                           | Use                                                   |
+| ------------------------------------------------------ | ----------------------------------------------------- |
+| you, on this machine, while you work                   | your sign-in: `briefkasten listen` needs nothing else |
+| a server, a CI job or another agent that only receives | a **subscriber token**                                |
+| a script or CI job that changes projects and sources   | a **management token**, with only the scopes it needs |
 
 A subscriber token can be limited to one project and to filters. A management token has scopes: `read` (the config and the events), `write` (change them) and `billing`; the default is `read`. Each token is shown once:
 
@@ -395,7 +402,9 @@ In `connect` and `on`, a pattern is `source:event`, or the full address. The cli
 import { briefkasten } from "briefkasten";
 import { github } from "@briefkasten/adapter-github";
 
-export const hooks = briefkasten({ sources: { github: github({ secret: process.env.GITHUB_WEBHOOK_SECRET }) } });
+export const hooks = briefkasten({
+  sources: { github: github({ secrets: [process.env.GITHUB_WEBHOOK_SECRET ?? ""] }) },
+});
 hooks.on("github:pull_request.opened", async (event) => console.log(event.body.pull_request.title));
 // Hono: app.post("/webhooks/*", (c) => hooks.fetch(c.req.raw));   Express, before express.json(): app.use("/webhooks", hooks.node);
 ```
@@ -496,4 +505,5 @@ briefkasten send shop --project acme-shop --url http://localhost:3000/webhooks/g
   ```
 
   Ask the user to remove webhooks in Linear, Sentry, PostHog or Nightwatch themselves, where you made none.
+
 - **Stop listeners you started** when the task is done.

@@ -21,7 +21,7 @@ const TestAnswer = z.object({ event: z.object({ id: z.string() }) });
 
 const FIXTURE = join(import.meta.dirname, "contract", "data-plane.fixture.json");
 /** The fixture's content (canonical JSON), the same in briefkasten cloud's copy and its test. */
-const FIXTURE_SHA256 = "71f3da08f9e65f9243f06377ab2932cb3f003c1fac8268b8885a95ab30e00579";
+const FIXTURE_SHA256 = "b2e0d19f8a3a9592ef21c9c3f6434a0a96a157a5b28af56ba07e981b721f815d";
 const TENANT = "t_hyc93ahxacw4";
 const ADMIN_TOKEN = "admin-token";
 const SUBSCRIBER_TOKEN = "bk_sub_0123456789abcdefghijABCDEFGHIJ0123456789";
@@ -71,7 +71,7 @@ async function signer(): Promise<{
 
 async function desired(version: number, status: "active" | "suspended"): Promise<DesiredConfig> {
   return {
-    schema: 1,
+    schema: 2,
     tenant: TENANT,
     version,
     issuedAt: "2026-12-03T09:00:00.000Z",
@@ -87,7 +87,7 @@ async function desired(version: number, status: "active" | "suspended"): Promise
     projects: [
       {
         name: "acme-shop",
-        sources: [{ name: "ci", adapter: "generic", options: {}, secret: "whsec_contract-secret" }],
+        sources: [{ name: "ci", adapter: "generic", options: {}, secrets: [{ value: "whsec_contract-secret", expiresAt: null }] }],
         routes: [{ match: { source: "ci" }, to: ["my-server"] }],
       },
     ],

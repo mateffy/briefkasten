@@ -202,6 +202,8 @@ export interface Mailer {
 /** Finds a source adapter by id (`github`): a config's own, or an installed package's. */
 export interface AdapterRegistry {
   resolve(id: string): Promise<Adapter<unknown> | undefined>;
+  /** Every adapter it can resolve without being asked by id (for `adapters.list`). */
+  list(): Promise<readonly Adapter<unknown>[]>;
 }
 
 /** The clock and the randomness, so a test and a Worker can give their own. */

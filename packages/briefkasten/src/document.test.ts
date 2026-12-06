@@ -31,7 +31,11 @@ const personal = parseDocument(
     projects: {
       fabrik: {
         sources: {
-          ada: { adapter: "github", options: { repos: ["o/r"] }, secret: { $env: "GH" } },
+          ada: {
+            adapter: "github",
+            options: { repos: ["o/r"] },
+            secrets: [{ $env: "GH" }, { value: "old", expiresAt: "2026-12-07T00:00:00.000Z" }],
+          },
         },
       },
     },
@@ -63,6 +67,12 @@ describe("parseDocument", () => {
     });
   });
 
+  it("refuses a source with no secrets", () => {
+    expect(refused({ mode: "single", sources: { gh: { adapter: "github", secrets: [] } } })).toMatch(
+      /sources\.gh\.secrets/,
+    );
+  });
+
   it("refuses what a mode does not have, naming the file", () => {
     expect(refused({ mode: "single", projects: {} })).toMatch(
       /^f\.json: projects: single mode has one project/,
@@ -89,13 +99,16 @@ describe("shapeOf and withShape", () => {
     const single = parseDocument(
       {
         mode: "single",
-        sources: { gh: { adapter: "github", secret: "s" } },
+        sources: { gh: { adapter: "github", secrets: ["s"] } },
         routes: [{ match: {}, to: ["ci"] }],
       },
       "x",
     );
     const shape = shapeOf(single);
     expect(Object.keys(shape.projects)).toEqual(["default"]);
+    expect(shape.projects["default"]?.sources["gh"]?.secrets).toEqual([
+      { value: "s", expiresAt: null },
+    ]);
     expect(shape.tokens).toEqual({});
     expect(withShape(single, shape)).toEqual(single);
     const bare = withShape(single, {
@@ -209,7 +222,16 @@ describe("fileTenantOf", () => {
       projects: {
         default: { sources: {}, routes: [] },
         fabrik: {
-          sources: { ada: { adapter: "github", options: { repos: ["o/r"] }, secret: "env:GH" } },
+          sources: {
+            ada: {
+              adapter: "github",
+              options: { repos: ["o/r"] },
+              secrets: [
+                { value: "env:GH", expiresAt: null },
+                { value: "old", expiresAt: "2026-12-07T00:00:00.000Z" },
+              ],
+            },
+          },
           routes: [],
         },
       },

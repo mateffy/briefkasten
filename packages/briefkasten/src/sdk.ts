@@ -88,7 +88,7 @@ export type EventsOf<B extends AnyBinding, Id extends string> = Extract<
 
 /**
  * A `briefkasten.config.ts`: the config document's settings, with sources written as adapter
- * builders (`github({ secret, ... })`) for typed options and events, and listeners.
+ * builders (`github({ secrets: [env("…")], ... })`) for typed options and events, and listeners.
  */
 export interface DefineBriefkastenInput extends Omit<
   ConfigDocumentInput,
@@ -233,7 +233,13 @@ async function executeListener(
 }
 
 function sourceDocument(binding: AnyBinding): SourceDocument {
-  return { adapter: binding.id, options: { ...binding.options }, secret: binding.secret };
+  return {
+    adapter: binding.id,
+    options: { ...binding.options },
+    secrets: binding.secrets.map((secret) =>
+      secret.expiresAt === null ? secret.value : { value: secret.value, expiresAt: secret.expiresAt },
+    ),
+  };
 }
 
 function sourcesDocument(sources: SourcesInput): Record<string, SourceDocument> {

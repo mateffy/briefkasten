@@ -1,23 +1,31 @@
+import type { AdapterView } from "briefkasten";
 import { runCommand } from "citty";
 import { describe, expect, it } from "vitest";
 import { samplesCommand } from "./samples-command";
 import { harness, json, on } from "./test-kit";
 
+function view(id: string, name: string, samples: AdapterView["samples"]): AdapterView {
+  return {
+    id,
+    name,
+    category: "code",
+    docs: "",
+    secret: { origin: "generated", format: "whsec", label: "Secret" },
+    form: { description: "", verification: "", secret: "either", options: [], setup: [] },
+    inputs: {},
+    events: [],
+    samples,
+    custom: false,
+  };
+}
+
 const ADAPTERS = {
   adapters: [
-    {
-      id: "github",
-      name: "GitHub",
-      samples: [
-        { event: "push", title: "Commits pushed to main" },
-        { event: "issues.opened", title: "An issue was opened" },
-      ],
-    },
-    {
-      id: "generic",
-      name: "Generic webhook",
-      samples: [{ event: "cron.ran", title: "A cron job checks in" }],
-    },
+    view("github", "GitHub", [
+      { event: "push", title: "Commits pushed to main" },
+      { event: "issues.opened", title: "An issue was opened" },
+    ]),
+    view("generic", "Generic webhook", [{ event: "cron.ran", title: "A cron job checks in" }]),
   ],
 };
 

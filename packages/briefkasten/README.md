@@ -25,7 +25,7 @@ import { briefkasten } from "briefkasten";
 import { github } from "@briefkasten/adapter-github";
 
 export const hooks = briefkasten({
-  sources: { github: github({ secret: process.env.GITHUB_WEBHOOK_SECRET ?? "" }) },
+  sources: { github: github({ secrets: [process.env.GITHUB_WEBHOOK_SECRET ?? ""] }) },
 });
 
 hooks.on("github:pull_request.opened", async (event, context) => {
@@ -121,6 +121,30 @@ it again (`--secret`).
 secret, like the provider: it tests the whole way in, verification included. `briefkasten source
 test` asks the gateway to run a sample through the source itself, with no secret: what the
 dashboard and the MCP tools use, and the quick check that routes and subscribers see an event.
+
+## Adapters, presets and the spec
+
+Every built-in adapter is a **preset**: data on one declarative engine (`briefkasten/spec`, on
+WebCrypto, so it runs in a Worker, on Node and in a browser). A spec says how a delivery is
+verified (a token, Basic auth, an HMAC of the body or of a signed-payload template with a
+timestamp, Ed25519, ECDSA or a JWT), which event, target and de-duplication id it becomes (from
+headers, JSON paths, form fields or templates), how a handshake is answered, and what is
+published. `@briefkasten/presets` lists them all (Stripe, Slack, GitLab, Shopify, Discord, …);
+the generic adapter is the spec itself, and a custom source passes its own as `overrides`.
+
+```ts
+import { signerOf } from "briefkasten";
+import { stripe } from "@briefkasten/presets";
+
+// The inverse of a shared-secret scheme: the headers and body Stripe would post.
+const signed = await signerOf(stripe.preset.spec)(
+  { type: "invoice.paid", id: "evt_1", data: { object: { customer: "cus_Acme" } } },
+  { secret: "whsec_…", now: Date.now(), id: "evt_1" },
+);
+```
+
+A source has a list of secrets, newest first: rotating one (`source rotate --grace 1h`) keeps the
+old one verifying for the grace window, so no delivery is lost while the provider switches.
 
 ## Errors
 

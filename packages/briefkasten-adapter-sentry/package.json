@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/adapter-sentry",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Sentry adapter for briefkasten: integration webhooks for issues, errors and alerts, verified with Sentry-Hook-Signature",
   "keywords": [
     "adapter",

@@ -1,17 +1,15 @@
+import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import {
-  DELIVERY_WINDOW_MS,
-  isFresh,
-  adapter,
-  linear,
-  signatureOf,
-  signaturesEqual,
-  toIssueEvent,
-  toLinearEvent,
-} from "./linear";
+import { adapter, linear, toIssueEvent, toLinearEvent } from "./linear";
 import { envelopeOf, type LinearEnvelope } from "./linear-schemas";
 
 const SECRET = "linear-webhook-secret";
+const WINDOW_MS = 5 * 60_000;
+
+/** HMAC-SHA256 of the raw body, as Linear computes it. */
+function signatureOf(secret: string, body: Uint8Array): string {
+  return createHmac("sha256", secret).update(body).digest("hex");
+}
 
 /** A delivery as Linear sends it, with the signature computed the way Linear does. */
 function delivery(
@@ -125,48 +123,36 @@ async function handle(
 ): Promise<{ readonly status: number; readonly events: readonly unknown[] }> {
   const instance = adapter.create(
     {},
-    { tenant: "default", project: "default", source: "linear", secret: SECRET },
+    { tenant: "default", project: "default", source: "linear", secrets: [SECRET] },
   );
   const result = await instance.handleWebhook(request, { rest: "" });
   return { status: result.response.status, events: result.events };
 }
 
 describe("signatures", () => {
-  it("is an HMAC over the raw body", () => {
-    const body = new TextEncoder().encode('{"a":1}');
-    expect(signatureOf(SECRET, body)).toBe(signatureOf(SECRET, body));
-    expect(signatureOf(SECRET, body)).not.toBe(signatureOf("other", body));
-  });
-
-  it("compares in constant time and refuses a length mismatch", () => {
-    expect(signaturesEqual("abc", "abc")).toBe(true);
-    expect(signaturesEqual("abc", "abd")).toBe(false);
-    expect(signaturesEqual("abc", "abcd")).toBe(false);
+  it("is an HMAC over the raw body, with this source's secret", async () => {
+    const now = Date.now();
+    expect((await handle(delivery({ timestamp: now }).request)).status).toBe(202);
+    expect((await handle(delivery({ timestamp: now, secret: "other" }).request)).status).toBe(401);
   });
 });
 
 describe("the binding", () => {
   it("carries the secret beside the options, and the module's definition", () => {
-    const binding = linear({ secret: SECRET });
+    const binding = linear({ secrets: [SECRET] });
     expect(binding.id).toBe("linear");
-    expect(binding.secret).toBe(SECRET);
+    expect(binding.secrets).toEqual([{ value: SECRET, expiresAt: null }]);
     expect(binding.options).toEqual({});
     expect(binding.definition).toBe(adapter);
   });
 });
 
-describe("isFresh", () => {
-  it("accepts a delivery inside the window and refuses one outside it", () => {
-    expect(isFresh(1_000, 2_000, DELIVERY_WINDOW_MS)).toBe(true);
-    expect(isFresh(1_000, 1_000 + DELIVERY_WINDOW_MS + 1, DELIVERY_WINDOW_MS)).toBe(false);
-  });
-
-  it("refuses a delivery with no timestamp at all", () => {
-    expect(isFresh(undefined, 1_000, DELIVERY_WINDOW_MS)).toBe(false);
-  });
-
-  it("allows a little clock skew in either direction", () => {
-    expect(isFresh(2_000, 1_000, DELIVERY_WINDOW_MS)).toBe(true);
+describe("freshness", () => {
+  it("accepts a delivery inside the window, either way, and refuses one outside it", async () => {
+    const now = Date.now();
+    expect((await handle(delivery({ timestamp: now - 1_000 }).request)).status).toBe(202);
+    expect((await handle(delivery({ timestamp: now + 1_000 }).request)).status).toBe(202);
+    expect((await handle(delivery({ timestamp: now - WINDOW_MS - 1_000 }).request)).status).toBe(401);
   });
 });
 
@@ -532,7 +518,7 @@ describe("agent deliveries without a discriminator", () => {
   ): Promise<{ status: number; body: string }> {
     const instance = adapter.create(
       {},
-      { tenant: "default", project: "default", source: "linear", secret: SECRET },
+      { tenant: "default", project: "default", source: "linear", secrets: [SECRET] },
     );
     const body = new TextEncoder().encode(raw);
     return instance

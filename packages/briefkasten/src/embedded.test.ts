@@ -1,4 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
+import { z } from "zod";
+import { defineBinding } from "./adapter";
 import { briefkasten, type NodeRequest, type NodeResponse } from "./embedded";
 import type { HandlerContext } from "./handlers";
 import type { StoredEvent } from "./ports";
@@ -12,7 +14,7 @@ function app(options: { readonly attempts?: number; readonly max?: number } = {}
   const logs: string[] = [];
   const sleeps: number[] = [];
   const hooks = briefkasten({
-    sources: { shop: acme({ secret: SECRET }) },
+    sources: { shop: acme({ secrets: [SECRET] }) },
     runtime,
     log: (line) => logs.push(line),
     sleep: (ms) => {
@@ -25,16 +27,59 @@ function app(options: { readonly attempts?: number; readonly max?: number } = {}
   return { hooks, logs, sleeps };
 }
 
-function post(delivery: WebhookDelivery, secret = SECRET, path = "/webhooks/shop"): Request {
-  const signed = delivery.sign(delivery.payload, { secret, now: runtime.now(), id: "d1" });
+async function post(
+  delivery: WebhookDelivery,
+  secret = SECRET,
+  path = "/webhooks/shop",
+  headers: Readonly<Record<string, string>> = {},
+): Promise<Request> {
+  const signed = await delivery.sign(delivery.payload, { secret, now: runtime.now(), id: "d1" });
   return new Request(`https://app.example${path}`, {
     method: "POST",
-    headers: signed.headers,
+    headers: { ...signed.headers, ...headers },
     body: signed.body,
   });
 }
 
 describe("briefkasten() embedded", () => {
+  it("hands out a delivery the provider sent again only once, and answers what has no event itself", async () => {
+    const { hooks } = app();
+    let ran = 0;
+    hooks.on("**", () => {
+      ran += 1;
+    });
+    const again = (): Promise<Request> =>
+      post(acmeDeliveries.ping(), SECRET, "/webhooks/shop", { "x-acme-dedupe": "dlv-1" });
+    expect((await hooks.fetch(await again())).status).toBe(202);
+    const repeat = await hooks.fetch(await again());
+    expect(repeat.status).toBe(202);
+    await hooks.idle();
+    expect(ran).toBe(1);
+    const quiet = briefkasten({
+      sources: {
+        ping: defineBinding({
+          id: "quiet",
+          events: {},
+          options: {},
+          secrets: [SECRET],
+          definition: {
+            id: "quiet",
+            optionsSchema: z.object({}),
+            events: {},
+            create: () => ({
+              handleWebhook: () =>
+                Promise.resolve({ response: new Response("pong", { status: 200 }), events: [] }),
+            }),
+          },
+        }),
+      },
+      log: () => undefined,
+    });
+    const pong = await quiet.fetch(new Request("https://app.example/webhooks/ping", { method: "POST", body: "{}" }));
+    expect(pong.status).toBe(200);
+    expect(await pong.text()).toBe("pong");
+  });
+
   it("verifies a signed delivery, answers 202 at once, then runs every matching handler with a context", async () => {
     const { hooks } = app();
     const seen: string[] = [];
@@ -56,7 +101,7 @@ describe("briefkasten() embedded", () => {
       expectTypeOf(event.body).toEqualTypeOf<Readonly<Record<string, unknown>>>();
       seen.push(`address ${event.project}:${event.target}`);
     });
-    const response = await hooks.fetch(post(acmeDeliveries.order.created({ author: "grace" })));
+    const response = await hooks.fetch(await post(acmeDeliveries.order.created({ author: "grace" })));
     expect(response.status).toBe(202);
     expect(await response.json()).toEqual({
       accepted: true,
@@ -74,19 +119,19 @@ describe("briefkasten() embedded", () => {
     hooks.on("**", () => {
       ran += 1;
     });
-    const forged = await hooks.fetch(post(acmeDeliveries.ping(), "other"));
+    const forged = await hooks.fetch(await post(acmeDeliveries.ping(), "other"));
     expect(forged.status).toBe(401);
     expect(await forged.json()).toMatchObject({ error: { code: "unauthorized" } });
     expect(logs).toEqual(["briefkasten: shop: refused a delivery: bad signature"]);
     expect(
-      (await hooks.fetch(post(acmeDeliveries.ping(), SECRET, "/webhooks/elsewhere"))).status,
+      (await hooks.fetch(await post(acmeDeliveries.ping(), SECRET, "/webhooks/elsewhere"))).status,
     ).toBe(404);
     expect((await hooks.fetch(new Request("https://app.example/webhooks/shop"))).status).toBe(404);
     const large = await hooks.fetch(
       new Request("https://app.example/webhooks/shop", { method: "POST", body: "x".repeat(2001) }),
     );
     expect(large.status).toBe(413);
-    const bad = post({ ...acmeDeliveries.ping(), payload: { other: true } });
+    const bad = await post({ ...acmeDeliveries.ping(), payload: { other: true } });
     expect((await hooks.fetch(bad)).status).toBe(400);
     await hooks.idle();
     expect(ran).toBe(0);
@@ -99,7 +144,7 @@ describe("briefkasten() embedded", () => {
       calls += 1;
       throw new Error(`down ${calls}`);
     });
-    await hooks.fetch(post(acmeDeliveries.ping()));
+    await hooks.fetch(await post(acmeDeliveries.ping()));
     await hooks.idle();
     expect(calls).toBe(3);
     expect(sleeps).toEqual([10, 20]);
@@ -112,7 +157,7 @@ describe("briefkasten() embedded", () => {
   it("replays a kept event, refuses an unknown one, and keeps events in the store it is given", async () => {
     const kept: StoredEvent[] = [];
     const hooks = briefkasten({
-      sources: { shop: acme({ secret: SECRET }) },
+      sources: { shop: acme({ secrets: [SECRET] }) },
       runtime,
       store: {
         append: (event) => {
@@ -126,7 +171,7 @@ describe("briefkasten() embedded", () => {
     hooks.on("shop:*", (event) => {
       seen.push(event.id);
     });
-    await hooks.fetch(post(acmeDeliveries.ping()));
+    await hooks.fetch(await post(acmeDeliveries.ping()));
     await hooks.idle();
     const [first] = kept;
     expect(first).toMatchObject({
@@ -146,13 +191,13 @@ describe("briefkasten() embedded", () => {
   it("keeps the last thousand events in memory by default, and replays them", async () => {
     let tick = 0;
     const hooks = briefkasten({
-      sources: { shop: acme({ secret: SECRET }) },
+      sources: { shop: acme({ secrets: [SECRET] }) },
       runtime: { now: () => 1_000 + tick, random: () => new Uint8Array(10) },
       log: () => undefined,
     });
     const ids: string[] = [];
     for (tick = 0; tick < 1001; tick += 1) {
-      const answer: unknown = await (await hooks.fetch(post(acmeDeliveries.ping()))).json();
+      const answer: unknown = await (await hooks.fetch(await post(acmeDeliveries.ping()))).json();
       ids.push(String(Reflect.get(Reflect.get(Object(answer), "events"), 0)));
     }
     let replayed = 0;
@@ -176,8 +221,8 @@ describe("briefkasten() embedded", () => {
       signals.push(context.signal.aborted);
       throw new Error("after close");
     });
-    await hooks.fetch(post(acmeDeliveries.ping()));
-    await hooks.fetch(post(acmeDeliveries.ping()));
+    await hooks.fetch(await post(acmeDeliveries.ping()));
+    await hooks.fetch(await post(acmeDeliveries.ping()));
     await new Promise((resolve) => setTimeout(resolve, 0));
     const closing = hooks.close();
     release?.();
@@ -186,12 +231,12 @@ describe("briefkasten() embedded", () => {
   });
 
   it("logs to the console by default", async () => {
-    const hooks = briefkasten({ sources: { shop: acme({ secret: SECRET }) }, runtime });
+    const hooks = briefkasten({ sources: { shop: acme({ secrets: [SECRET] }) }, runtime });
     const warned: unknown[] = [];
     const original = console.warn;
     console.warn = (line: unknown) => warned.push(line);
     try {
-      await hooks.fetch(post(acmeDeliveries.ping(), "other"));
+      await hooks.fetch(await post(acmeDeliveries.ping(), "other"));
     } finally {
       console.warn = original;
     }
@@ -200,7 +245,7 @@ describe("briefkasten() embedded", () => {
 
   it("uses the platform's clock, randomness and timer by default", async () => {
     const hooks = briefkasten({
-      sources: { shop: acme({ secret: SECRET }) },
+      sources: { shop: acme({ secrets: [SECRET] }) },
       retry: { attempts: 2, backoffMs: 1 },
       log: () => undefined,
     });
@@ -211,7 +256,7 @@ describe("briefkasten() embedded", () => {
         throw new Error("once");
       }
     });
-    const answer = await hooks.fetch(post(acmeDeliveries.ping()));
+    const answer = await hooks.fetch(await post(acmeDeliveries.ping()));
     expect(answer.status).toBe(202);
     await hooks.idle();
     expect(calls).toBe(2);
@@ -219,8 +264,12 @@ describe("briefkasten() embedded", () => {
 });
 
 /** An Express-like request: a stream of chunks, its headers lower-cased, the URL under the mount. */
-function nodeRequest(delivery: WebhookDelivery, url = "/shop", method = "POST"): NodeRequest {
-  const signed = delivery.sign(delivery.payload, { secret: SECRET, now: 0, id: "n1" });
+async function nodeRequest(
+  delivery: WebhookDelivery,
+  url = "/shop",
+  method = "POST",
+): Promise<NodeRequest> {
+  const signed = await delivery.sign(delivery.payload, { secret: SECRET, now: 0, id: "n1" });
   const half = Math.floor(signed.body.length / 2);
   return {
     method,
@@ -275,7 +324,7 @@ describe("hooks.node", () => {
       seen.push(event.body.order.id);
     });
     const response = nodeResponse();
-    hooks.node(nodeRequest(acmeDeliveries.order.created({ number: 7 })), response);
+    hooks.node(await nodeRequest(acmeDeliveries.order.created({ number: 7 })), response);
     await response.done;
     await hooks.idle();
     expect(response.status).toBe(202);
@@ -286,7 +335,7 @@ describe("hooks.node", () => {
   it("answers a GET without a body, a request without a URL or host, and a failure", async () => {
     const { hooks, logs } = app();
     const get = nodeResponse();
-    hooks.node({ ...nodeRequest(acmeDeliveries.ping()), method: undefined }, get);
+    hooks.node({ ...(await nodeRequest(acmeDeliveries.ping())), method: undefined }, get);
     await get.done;
     expect(get.status).toBe(404);
     const bare = nodeResponse();

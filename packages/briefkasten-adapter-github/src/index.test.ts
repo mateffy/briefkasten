@@ -8,9 +8,9 @@ describe("@briefkasten/adapter-github barrel", () => {
   });
 
   it("produces a binding with the github id", () => {
-    const binding = github({ secret: "w", auth: { kind: "token", token: "t" } });
+    const binding = github({ secrets: ["w"], auth: { kind: "token", token: "t" } });
     expect(binding.id).toBe("github");
-    expect(binding.secret).toBe("w");
+    expect(binding.secrets).toEqual([{ value: "w", expiresAt: null }]);
     expect(Object.keys(binding.events)).toEqual(
       expect.arrayContaining(["ping", "push", "pull_request", "issues", "workflow_run"]),
     );

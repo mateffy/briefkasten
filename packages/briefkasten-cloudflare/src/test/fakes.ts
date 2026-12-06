@@ -197,7 +197,7 @@ export async function desiredConfig(
   overrides: Partial<DesiredConfig> = {},
 ): Promise<DesiredConfig> {
   return {
-    schema: 1,
+    schema: 2,
     tenant,
     version,
     issuedAt: new Date().toISOString(),
@@ -219,7 +219,7 @@ export async function desiredConfig(
             name: "github",
             adapter: "github",
             options: { auth: { kind: "token", token: "ghp_example" } },
-            secret: GITHUB_SECRET,
+            secrets: [{ value: GITHUB_SECRET, expiresAt: null }],
           },
         ],
         routes: [],

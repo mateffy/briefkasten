@@ -1,11 +1,12 @@
 import {
   builtSample,
+  signerOf,
   type AdapterSample,
   type DeliveryBuilder,
   type DeliveryFields,
   type WebhookDelivery,
 } from "briefkasten";
-import { signatureOf } from "./signature";
+import { sentryPreset } from "./preset";
 import type { SentryResource } from "./sentry-schemas";
 
 /**
@@ -31,21 +32,16 @@ const ISSUE = {
 };
 const EVENT_ID = "c3e5a7c9e1b34d5f8a1c3e5a7c9e1b3d";
 
-/** Signs a payload as Sentry does, with the resource it is about. */
+const sign = signerOf(sentryPreset.spec);
+
+/** Signs a payload as Sentry does (the preset's signer), with the resource it is about. */
 function signer(resource: SentryResource): WebhookDelivery["sign"] {
-  return (payload, context) => {
-    const body = JSON.stringify(payload);
-    return {
-      headers: {
-        "content-type": "application/json",
-        "request-id": context.id,
-        "sentry-hook-resource": resource,
-        "sentry-hook-timestamp": String(Math.floor(context.now / MS_PER_SECOND)),
-        "sentry-hook-signature": signatureOf(context.secret, new TextEncoder().encode(body)),
-      },
-      body,
-    };
-  };
+  return (payload, context) =>
+    sign(payload, context, {
+      "request-id": context.id,
+      "sentry-hook-resource": resource,
+      "sentry-hook-timestamp": String(Math.floor(context.now / MS_PER_SECOND)),
+    });
 }
 
 /** The person who acted, or Sentry when nobody did. */

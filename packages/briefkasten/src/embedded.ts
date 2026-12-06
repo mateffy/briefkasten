@@ -13,6 +13,7 @@ import {
   type RetryOptions,
 } from "./handlers";
 import { messageOf } from "./messages";
+import { liveSecrets } from "./secrets";
 import { DEFAULT_PROJECT } from "./model";
 import type { BodyOf, Pattern, TablesOf } from "./patterns";
 import type { EventStore, Runtime, StoredEvent } from "./ports";
@@ -22,7 +23,7 @@ import type { EventStore, Runtime, StoredEvent } from "./ports";
  * provider's signature with the source's adapter, parses the payload into an event, answers the
  * provider at once and then calls the handlers whose pattern matches.
  *
- *   const hooks = briefkasten({ sources: { github: github({ secret }) } });
+ *   const hooks = briefkasten({ sources: { github: github({ secrets: [secret] }) } });
  *   hooks.on("github:pull_request.opened", async (event) => { … });
  *   app.post("/webhooks/*", (c) => hooks.fetch(c.req.raw));   // Hono, Next.js, a Worker
  *   app.use("/webhooks", hooks.node);                          // Express, node:http
@@ -33,7 +34,7 @@ import type { EventStore, Runtime, StoredEvent } from "./ports";
 
 type AnyBinding = AdapterBinding<string, EventsTable>;
 
-/** The sources by name, each an adapter's binding (`github({ secret })`). */
+/** The sources by name, each an adapter's binding (`github({ secrets })`). */
 export type EmbeddedSources = Readonly<Record<string, AnyBinding>>;
 
 /** The part of an event store an embedded app keeps events in: a gateway's store fits. */
@@ -89,6 +90,7 @@ const HTTP_ACCEPTED = 202;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 const HTTP_BAD_REQUEST = 400;
+const MS_PER_SECOND = 1000;
 const KEPT = 1000;
 const TENANT = "default";
 const DEFAULT_RETRY: RetryOptions = { attempts: 5, backoffMs: 1000 };
@@ -191,24 +193,24 @@ export function briefkasten<const S extends EmbeddedSources>(
   const closing = new AbortController();
   const bindings = Object.values(options.sources);
   const actions = actionCallers(bindings);
-  const instances = new Map<string, AdapterInstance>();
+  const instances = new Map<string, { readonly key: string; readonly made: AdapterInstance }>();
   let running = Promise.resolve();
+  /** The delivery ids seen, until when they count as repeats. */
+  const seen = new Map<string, number>();
 
+  /** A source's instance, made again when a secret of it expired since. */
   const instanceOf = (name: string, binding: AnyBinding): AdapterInstance => {
+    const secrets = liveSecrets(binding.secrets, runtime.now());
+    const key = secrets.join("\n");
     const known = instances.get(name);
-    if (known !== undefined) {
-      return known;
+    if (known?.key === key) {
+      return known.made;
     }
     const made = binding.definition.create(
       binding.definition.optionsSchema.parse(binding.options),
-      {
-        tenant: TENANT,
-        project: DEFAULT_PROJECT,
-        source: name,
-        secret: binding.secret,
-      },
+      { tenant: TENANT, project: DEFAULT_PROJECT, source: name, secrets, now: runtime.now },
     );
-    instances.set(name, made);
+    instances.set(name, { key, made });
     return made;
   };
 
@@ -267,11 +269,26 @@ export function briefkasten<const S extends EmbeddedSources>(
       log(`briefkasten: ${name}: refused a delivery: ${reason}`);
       return refusal("unauthorized", `the delivery's signature does not verify: ${reason}`);
     }
-    if (status >= HTTP_BAD_REQUEST) {
+    if (status >= HTTP_BAD_REQUEST || result.events.length === 0) {
+      // A refusal, and an answer with nothing to hand out (a challenge, an ignored event), are the
+      // adapter's own.
       return result.response;
     }
     const now = runtime.now();
-    const events: StoredEvent[] = result.events.map((each) => ({
+    // A provider's retry of a delivery already published is acknowledged, not handled again.
+    const fresh = result.events.filter((each) => {
+      if (each.dedupe === undefined) {
+        return true;
+      }
+      const key = `${name}/${each.dedupe.id}`;
+      const until = seen.get(key);
+      if (until !== undefined && until > now) {
+        return false;
+      }
+      seen.set(key, now + each.dedupe.ttlSeconds * MS_PER_SECOND);
+      return true;
+    });
+    const events: StoredEvent[] = fresh.map((each) => ({
       id: eventId(now, runtime.random),
       tenant: TENANT,
       project: DEFAULT_PROJECT,

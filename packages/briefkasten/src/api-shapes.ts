@@ -29,10 +29,94 @@ export const SourceWithSecret = SourceView.extend({
     ),
 });
 
+const FieldBase = z.object({
+  /** The key in the source's `options`. */
+  key: z.string(),
+  label: z.string(),
+  help: z.string().optional(),
+  required: z.boolean(),
+  /** Shown under "Advanced", folded away. */
+  advanced: z.boolean(),
+  /** Shown (and checked) only while another option has this value. */
+  when: z
+    .object({ key: z.string(), equals: z.union([z.string(), z.number(), z.boolean()]) })
+    .optional(),
+});
+
+/** One option of a source, by the kind of control that edits it. */
+export const OptionField = z.discriminatedUnion("kind", [
+  FieldBase.extend({
+    kind: z.literal("text"),
+    default: z.string().optional(),
+    placeholder: z.string().optional(),
+    pattern: z.string().optional(),
+    maxLength: z.number().int().positive().optional(),
+  }),
+  /** A secret kept in the options: generated for the person, or pasted. */
+  FieldBase.extend({ kind: z.literal("secret"), minLength: z.number().int().positive() }),
+  FieldBase.extend({
+    kind: z.literal("select"),
+    default: z.string().optional(),
+    choices: z.array(z.object({ value: z.string(), label: z.string() })).min(1),
+  }),
+  FieldBase.extend({
+    kind: z.literal("number"),
+    default: z.number().optional(),
+    min: z.number().optional(),
+    max: z.number().optional(),
+  }),
+  FieldBase.extend({ kind: z.literal("boolean"), default: z.boolean().optional() }),
+]);
+export type OptionField = z.infer<typeof OptionField>;
+
+/** How a person sets up a source of an adapter: the "add a source" form, field by field. */
+export const AdapterForm = z.object({
+  /** One line on what it is for. */
+  description: z.string(),
+  /** How a delivery proves it came from the sender. */
+  verification: z.string(),
+  /**
+   * Where the source's secret comes from: `either`, generated unless the person passes their
+   * own; `provider`, the provider makes it, so it must be passed; `none`, the provider signs with
+   * its private key and there is none to pass.
+   */
+  secret: z.enum(["either", "provider", "none"]),
+  options: z.array(OptionField),
+  /** What to do at the provider, in order. */
+  setup: z.array(z.string()),
+});
+export type AdapterForm = z.infer<typeof AdapterForm>;
+
 export const AdapterView = z.object({
   id: z.string(),
   name: z.string(),
-  samples: z.array(z.object({ event: z.string(), title: z.string() })),
+  category: z.string(),
+  /** The provider's docs on how it signs; empty for an adapter that is not a preset. */
+  docs: z.string(),
+  /** Who makes the source's secret (`provider`: paste it; `generated`: copy ours) and its shape. */
+  secret: z.object({
+    origin: z.enum(["generated", "provider", "none"]),
+    format: z.enum(["token", "whsec", "base64", "hex"]),
+    label: z.string(),
+  }),
+  /** The values a person enters for a source, as JSON Schema (what the API checks). */
+  inputs: z.record(z.string(), z.unknown()),
+  /** The same values as a form: the controls, their hints, and the setup steps. */
+  form: AdapterForm,
+  /** The events it publishes. */
+  events: z.array(z.string()),
+  samples: z.array(
+    z.object({
+      event: z.string(),
+      title: z.string(),
+      /** The event and target a sample becomes, where the preset says. */
+      emits: z.string().optional(),
+      target: z.string().optional(),
+    }),
+  ),
+  /** The generic adapter: a person writes its spec (`overrides`), whose JSON Schema this is. */
+  custom: z.boolean(),
+  spec: z.record(z.string(), z.unknown()).optional(),
 });
 export type AdapterView = z.infer<typeof AdapterView>;
 

@@ -13,7 +13,7 @@ import { briefkasten } from "briefkasten";
 import { generic } from "@briefkasten/adapter-generic";
 
 const hooks = briefkasten({
-  sources: { ci: generic({ secret: process.env.CI_WEBHOOK_SECRET ?? "" }) },
+  sources: { ci: generic({ secrets: [process.env.CI_WEBHOOK_SECRET ?? ""] }) },
 });
 
 hooks.on("ci:deploy.finished", async (event) => {

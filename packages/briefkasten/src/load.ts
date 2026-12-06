@@ -1,4 +1,4 @@
-import { createJiti } from "jiti";
+import type { createJiti } from "jiti";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { Adapter, AdapterBinding, EventsTable } from "./adapter";
@@ -30,7 +30,8 @@ export interface LoadedFile {
 let importer: ReturnType<typeof createJiti> | undefined;
 
 async function importModule(path: string): Promise<unknown> {
-  importer ??= createJiti(import.meta.url, { moduleCache: false });
+  // Loaded when a config file is: a browser bundle of briefkasten never carries jiti.
+  importer ??= (await import("jiti")).createJiti(import.meta.url, { moduleCache: false });
   const loaded = await importer.import(path, { default: true });
   return loaded;
 }

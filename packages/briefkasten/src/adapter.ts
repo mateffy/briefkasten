@@ -1,5 +1,6 @@
 import type { z } from "zod";
-import { ConfigError } from "./errors";
+import type { Preset } from "./spec/preset";
+import { secretsOf, type SecretFormat, type SecretInput, type SourceSecret } from "./secrets";
 
 /**
  * The adapter contract. Each adapter is a small package (`@briefkasten/adapter-github`) that
@@ -9,16 +10,16 @@ import { ConfigError } from "./errors";
  * A package exports its definition as `adapter`, so a JSON config can name it by id
  * (`"adapter": "github"`), and a builder (`github({ ... })`) that a TypeScript config uses for
  * typed options and events. A source (one configured sender) is an adapter, its options and
- * its secret; the secret reaches the instance through its context, never through the options,
- * so the gateway can generate, rotate and keep it the same way for every adapter.
+ * its secrets; the secrets reach the instance through its context, never through the options,
+ * so the gateway can generate, rotate and keep them the same way for every adapter.
  */
 
 /** A zod schema that knows how to turn raw input into typed options. */
 export type OptionsSchema<Options> = z.ZodType<Options>;
 
 /**
- * The options of an adapter that needs none beside its secret (`z.object({})` parses into it).
- * A builder takes `NoOptions & { secret }`; `z.infer` of an empty object would forbid the secret.
+ * The options of an adapter that needs none beside its secrets (`z.object({})` parses into it).
+ * A builder takes `NoOptions & { secrets }`; `z.infer` of an empty object would forbid them.
  */
 export type NoOptions = Readonly<Record<never, never>>;
 
@@ -46,7 +47,23 @@ export interface Adapter<Options> {
   readonly targetDescription?: string;
   /** Set when the adapter can emit event names beyond its declared table. */
   readonly arbitraryEvents?: boolean;
+  /** Who makes the source's secret and in what shape (default: generated, `whsec`). */
+  readonly secret?: SecretDescriptor;
+  /** The preset it is made from, when it is one: its docs, setup steps, inputs and fixtures. */
+  readonly preset?: Preset;
   create(options: Options, context: AdapterContext): AdapterInstance;
+}
+
+/**
+ * A source's secret as its adapter needs it: `generated` (the gateway makes it, the user pastes it
+ * into the provider), `provider` (the provider makes it, the user pastes it here) or `none` (the
+ * adapter verifies with a public key, so the secret is unused), and the shape a generated one has.
+ */
+export interface SecretDescriptor {
+  readonly origin: "generated" | "provider" | "none";
+  readonly format: SecretFormat;
+  /** What the provider calls it, e.g. `Signing secret`. */
+  readonly label: string;
 }
 
 /** One example delivery of an adapter. */
@@ -59,7 +76,7 @@ export interface AdapterSample {
 }
 
 export interface SampleContext {
-  /** The source's secret. */
+  /** The source's newest secret, which a delivery is signed with. */
   readonly secret: string;
   /** Epoch milliseconds. */
   readonly now: number;
@@ -88,8 +105,13 @@ export interface AdapterContext {
   readonly project: string;
   /** The source's name. */
   readonly source: string;
-  /** The secret deliveries are verified with (a signing secret, a shared token). */
-  readonly secret: string;
+  /**
+   * The secrets deliveries are verified with (signing secrets, shared tokens): the live ones,
+   * newest first. A delivery passes when any one verifies it.
+   */
+  readonly secrets: readonly string[];
+  /** The gateway's clock, epoch ms, for a delivery's freshness (default: the platform's). */
+  readonly now?: () => number;
 }
 
 export interface StartContext {
@@ -109,6 +131,11 @@ export interface NewEvent {
   readonly event: string;
   readonly target: string;
   readonly body: Record<string, unknown>;
+  /**
+   * The provider's delivery id: the gateway publishes an event with an id it saw within
+   * `ttlSeconds` only once, and acknowledges the repeat.
+   */
+  readonly dedupe?: { readonly id: string; readonly ttlSeconds: number };
 }
 
 export interface WebhookResult {
@@ -164,14 +191,14 @@ export interface Bridge {
 
 /**
  * A configured source in a TypeScript config, as an adapter builder returns it
- * (`github({ secret, ... })`): the literal adapter id (for the typed sources map), the
- * definition, the typed event table, the options, the secret, and the actions.
+ * (`github({ secrets, ... })`): the literal adapter id (for the typed sources map), the
+ * definition, the typed event table, the options, the secrets, and the actions.
  */
 export interface AdapterBinding<Id extends string, TEvents extends EventsTable> {
   readonly id: Id;
   readonly events: TEvents;
   readonly options: Readonly<Record<string, unknown>>;
-  readonly secret: string;
+  readonly secrets: readonly SourceSecret[];
   readonly definition: Adapter<unknown>;
   readonly actions: Readonly<Record<string, Action>>;
 }
@@ -180,8 +207,11 @@ export interface DefineBindingInput<Id extends string, TEvents extends EventsTab
   readonly id: Id;
   readonly events: TEvents;
   readonly options: Readonly<Record<string, unknown>>;
-  /** Unset (an environment variable nobody set) is refused when the source is declared. */
-  readonly secret: string | undefined;
+  /**
+   * Newest first. An unset one (an environment variable nobody set) is refused when the source
+   * is declared.
+   */
+  readonly secrets: readonly SecretInput[];
   readonly definition: Adapter<unknown>;
   readonly actions?: Readonly<Record<string, Action>>;
 }
@@ -193,16 +223,11 @@ export interface DefineBindingInput<Id extends string, TEvents extends EventsTab
 export function defineBinding<const Id extends string, const TEvents extends EventsTable>(
   input: DefineBindingInput<Id, TEvents>,
 ): AdapterBinding<Id, TEvents> {
-  if (input.secret === undefined || input.secret === "") {
-    throw new ConfigError(
-      `the ${input.id} source needs a secret: is its environment variable set?`,
-    );
-  }
   return {
     id: input.id,
     events: input.events,
     options: input.options,
-    secret: input.secret,
+    secrets: secretsOf(input.id, input.secrets),
     definition: input.definition,
     actions: input.actions ?? {},
   };

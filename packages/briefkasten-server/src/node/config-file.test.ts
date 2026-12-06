@@ -37,7 +37,7 @@ function memorySecrets(
 const PERSONAL = {
   mode: "personal",
   server: { port: 3000, publicUrl: "https://hooks.example.com" },
-  projects: { web: { sources: { gh: { adapter: "github", secret: { $env: "GH_SECRET" } } } } },
+  projects: { web: { sources: { gh: { adapter: "github", secrets: [{ $env: "GH_SECRET" }] } } } },
   tokens: { laptop: { scope: "subscribe", token: { $env: "LAPTOP_TOKEN" } } },
 };
 
@@ -126,7 +126,7 @@ describe("secrets", () => {
     await expect(resolve({ $secret: "none" }, "here")).rejects.toThrow(
       "here: no secret none in the secret store",
     );
-    expect(secretKey("web", "gh")).toBe("web/gh");
+    expect(secretKey("web", "gh", 5)).toBe("web/gh@5");
   });
 });
 
@@ -141,7 +141,9 @@ describe("a document's config source", () => {
       env: { GH_SECRET: "gh-secret", LAPTOP_TOKEN: "laptop" },
     });
     const loaded = await source.load();
-    expect(loaded.tenants[0]?.projects["web"]?.sources["gh"]?.secret).toBe("gh-secret");
+    expect(loaded.tenants[0]?.projects["web"]?.sources["gh"]?.secrets).toEqual([
+      { value: "gh-secret", expiresAt: null },
+    ]);
     expect((await source.settings()).mode).toBe("personal");
     expect(await source.adapters()).toEqual([]);
     expect(await source.readOnly()).toBeUndefined();
@@ -168,7 +170,13 @@ describe("a document's config source", () => {
   it("writes a change back, a new secret into the secret store, and drops a removed source's", async () => {
     const dir = await directory();
     const path = join(dir, "briefkasten.config.json");
-    await writeFile(path, JSON.stringify({ mode: "personal", projects: { web: {} } }));
+    await writeFile(
+      path,
+      JSON.stringify({
+        mode: "personal",
+        projects: { web: {}, env: { sources: { ci: { adapter: "generic", secrets: [{ $env: "CI" }] } } } },
+      }),
+    );
     const secrets = memorySecrets();
     const source = documentConfigSource({ store: configFile(path), secrets, env: {} });
     await source.apply("default", {
@@ -178,12 +186,13 @@ describe("a document's config source", () => {
       adapter: "github",
       options: {},
       secret: "s1",
+      at: 1,
     });
-    expect(secrets.values).toEqual({ "web/gh": "s1" });
+    expect(secrets.values).toEqual({ "web/gh@1": "s1" });
     expect(JSON.parse(await readFile(path, "utf8")).projects.web.sources.gh).toEqual({
       adapter: "github",
       options: {},
-      secret: { $secret: "web/gh" },
+      secrets: [{ $secret: "web/gh@1" }],
     });
     await source.apply("default", {
       kind: "source.update",
@@ -195,9 +204,22 @@ describe("a document's config source", () => {
       kind: "source.update",
       project: "web",
       source: "gh",
-      secret: "s2",
+      rotate: { secret: "s2", graceSeconds: 60, at: Date.parse("2026-12-06T12:00:00.000Z") },
     });
-    expect(secrets.values).toEqual({ "web/gh": "s2" });
+    const rotated = Date.parse("2026-12-06T12:00:00.000Z");
+    expect(secrets.values).toEqual({ "web/gh@1": "s1", [`web/gh@${rotated}`]: "s2" });
+    expect(JSON.parse(await readFile(path, "utf8")).projects.web.sources.gh.secrets).toEqual([
+      { $secret: `web/gh@${rotated}` },
+      { value: { $secret: "web/gh@1" }, expiresAt: "2026-12-06T12:01:00.000Z" },
+    ]);
+    // Rotated again with no grace: the first secret goes from the store too.
+    await source.apply("default", {
+      kind: "source.update",
+      project: "web",
+      source: "gh",
+      rotate: { secret: "s3", graceSeconds: 0, at: rotated + 1 },
+    });
+    expect(secrets.values).toEqual({ [`web/gh@${rotated + 1}`]: "s3" });
     const token = {
       scope: "subscribe" as const,
       project: null,

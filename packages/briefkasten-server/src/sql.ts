@@ -78,6 +78,8 @@ CREATE TABLE IF NOT EXISTS kv (
 `;
 
 const StoredEventSchema = BriefkastenEvent.extend({
+  /** Empty for a refused delivery, which has none; the API answers it as null. */
+  target: z.string(),
   verification: z.object({ ok: z.boolean(), method: z.string(), reason: z.string().nullable() }),
   held: z.boolean(),
   sizeBytes: z.number(),

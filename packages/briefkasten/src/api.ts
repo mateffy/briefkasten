@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ConfigEnvelope } from "./desired";
 import { DEFAULT_PROJECT, Limits, Name, Route, TenantId, TenantStatus } from "./model";
+import { DEFAULT_GRACE_SECONDS, MAX_GRACE_SECONDS, MIN_SECRET_LENGTH } from "./secrets";
 import { AUTH_API } from "./api-auth";
 import { op, type Method, type Operation } from "./api-operation";
 import {
@@ -101,9 +102,11 @@ export const API = {
       options: Options.optional(),
       secret: z
         .string()
-        .min(1)
+        .min(MIN_SECRET_LENGTH)
         .optional()
-        .describe("A secret the provider made (Linear's); generated when left out"),
+        .describe(
+          "A secret the provider made (Linear's), or your own; generated in the adapter's format when left out",
+        ),
     }),
     output: SourceWithSecret,
   }),
@@ -111,7 +114,8 @@ export const API = {
     id: "sources.update",
     method: "PATCH",
     path: "/projects/:project/sources/:source",
-    summary: "Change a source's options, or rotate or set its secret",
+    summary:
+      "Change a source's options, or rotate its secret: the old ones keep verifying for the grace window",
     access: "manage",
     tenant: true,
     input: z.object({
@@ -119,7 +123,20 @@ export const API = {
       source: Name,
       options: Options.optional(),
       rotateSecret: z.boolean().optional().describe("Generate a new secret and answer it once"),
-      secret: z.string().min(1).optional(),
+      secret: z
+        .string()
+        .min(MIN_SECRET_LENGTH)
+        .optional()
+        .describe("A new secret the provider made, or your own"),
+      graceSeconds: z
+        .number()
+        .int()
+        .min(0)
+        .max(MAX_GRACE_SECONDS)
+        .optional()
+        .describe(
+          `How long the old secrets keep verifying after a rotation (default ${DEFAULT_GRACE_SECONDS}; 0 drops them now)`,
+        ),
     }),
     output: SourceView.extend({
       secret: z.string().nullable().describe("The new secret when rotated, shown only now"),
@@ -157,7 +174,8 @@ export const API = {
     id: "adapters.list",
     method: "GET",
     path: "/adapters",
-    summary: "The adapters a source can use, with their sample events",
+    summary:
+      "The adapters a source can use: their docs, setup steps, secret, inputs (JSON Schema), events and samples",
     access: "any",
     tenant: false,
     input: z.object({}),

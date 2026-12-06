@@ -20,7 +20,8 @@ import {
  * down. The same shape travels pushed (`PUT /api/v1/tenants/:tenant/config`) and pulled.
  */
 export const DesiredConfig = z.object({
-  schema: z.literal(1),
+  /** 2: a source has a list of secrets (1 had one). */
+  schema: z.literal(2),
   tenant: TenantId,
   version: z.number().int().positive(),
   issuedAt: z.string(),
@@ -35,8 +36,18 @@ export const DesiredConfig = z.object({
           name: Name,
           adapter: z.string().min(1),
           options: z.record(z.string(), z.unknown()),
-          /** The verification secret; the envelope travels over TLS with the admin token. */
-          secret: z.string(),
+          /**
+           * The verification secrets, newest first; one being rotated out has an `expiresAt`. The
+           * envelope travels over TLS with the admin token.
+           */
+          secrets: z
+            .array(
+              z.object({
+                value: z.string().min(1),
+                expiresAt: z.iso.datetime({ offset: true }).nullable(),
+              }),
+            )
+            .min(1),
         }),
       ),
       routes: z.array(Route),
@@ -92,7 +103,7 @@ export function tenantOfDesired(config: DesiredConfig): Tenant {
       sources: Object.fromEntries(
         project.sources.map((source) => [
           source.name,
-          { adapter: source.adapter, options: source.options, secret: source.secret },
+          { adapter: source.adapter, options: source.options, secrets: source.secrets },
         ]),
       ),
       routes: project.routes,

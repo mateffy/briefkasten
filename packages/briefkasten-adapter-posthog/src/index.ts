@@ -1,10 +1,9 @@
 /**
  * The PostHog adapter for briefkasten: error tracking alerts as typed `error` events.
  *
- * An error tracking alert in PostHog is an HTTP Webhook destination on one of its internal issue
- * events (`$error_tracking_issue_created`, `…_reopened`, `…_resolved`, …), signed in the Standard
- * Webhooks format. This package verifies those deliveries and publishes each as an `error` event
- * addressed `<project id>.<issue id>`.
+ * An error tracking alert's HTTP Webhook destination posts the JSON Body briefkasten's PostHog
+ * docs give, signed as Standard Webhooks. This package's preset verifies it and publishes an
+ * `error` event addressed `<project>.<issue>`.
  */
 export {
   EVENT_PREFIX,
@@ -14,18 +13,6 @@ export {
   type PostHogAlertBody,
   type PostHogErrorEvent,
 } from "./posthog-schemas";
-export {
-  DELIVERY_WINDOW_MS,
-  actionOf,
-  adapter,
-  isFresh,
-  posthog,
-  posthogInstance,
-  posthogOptionsSchema,
-  targetOf,
-  toErrorEvent,
-  type PostHogEvents,
-  type PostHogOptions,
-} from "./posthog";
+export { adapter, posthog, type PostHogEvents, type PostHogOptions } from "./posthog";
+export { posthogPreset } from "./preset";
 export { samples } from "./samples";
-export { MIN_SECRET_BYTES, keyOf, signatureOf, signaturesEqual, signedWith } from "./signature";

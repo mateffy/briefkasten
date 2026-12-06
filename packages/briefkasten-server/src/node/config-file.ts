@@ -18,6 +18,7 @@ import {
   type SecretStore,
   type SecretValue,
   type Settings,
+  type TenantShape,
   type TokenDocument,
 } from "briefkasten";
 import { constants } from "node:fs";
@@ -182,9 +183,34 @@ export function secretResolver(
   };
 }
 
-/** Where a source's secret is kept in the secret store. */
-export function secretKey(project: string, source: string): string {
-  return `${project}/${source}`;
+/** Where one of a source's secrets is kept in the secret store: by when it was made. */
+export function secretKey(project: string, source: string, at: number): string {
+  return `${project}/${source}@${at}`;
+}
+
+/** The secret-store keys a shape's secrets are kept under. */
+function storedKeys(shape: TenantShape<SecretValue, TokenDocument>): Set<string> {
+  const keys = new Set<string>();
+  for (const project of Object.values(shape.projects)) {
+    for (const source of Object.values(project.sources)) {
+      for (const secret of source.secrets) {
+        if (typeof secret.value === "object" && "$secret" in secret.value) {
+          keys.add(secret.value.$secret);
+        }
+      }
+    }
+  }
+  return keys;
+}
+
+/** The secret a mutation brings, and when it was made. */
+function broughtSecret(mutation: Mutation): { readonly value: string; readonly at: number } | undefined {
+  if (mutation.kind === "source.create") {
+    return { value: mutation.secret, at: mutation.at };
+  }
+  return mutation.kind === "source.update" && mutation.rotate !== undefined
+    ? { value: mutation.rotate.secret, at: mutation.rotate.at }
+    : undefined;
 }
 
 export interface DocumentSourceOptions {
@@ -218,19 +244,24 @@ export function documentConfigSource(options: DocumentSourceOptions): DocumentCo
       throw new BriefkastenError("read_only", reason);
     }
     const { document } = await store.read();
-    if (
-      (mutation.kind === "source.create" || mutation.kind === "source.update") &&
-      mutation.secret !== undefined
-    ) {
-      await secrets.put(secretKey(mutation.project, mutation.source), mutation.secret);
+    const brought = broughtSecret(mutation);
+    if (brought !== undefined && (mutation.kind === "source.create" || mutation.kind === "source.update")) {
+      await secrets.put(secretKey(mutation.project, mutation.source, brought.at), brought.value);
     }
-    const shape = applyMutation(shapeOf(document), mutation, {
-      secret: (_value, project, source): SecretValue => ({ $secret: secretKey(project, source) }),
+    const before = shapeOf(document);
+    const shape = applyMutation(before, mutation, {
+      secret: (_value, project, source, at): SecretValue => ({
+        $secret: secretKey(project, source, at),
+      }),
       token: (token): TokenDocument => ({ ...token }),
     });
     await store.write(withShape(document, shape));
-    if (mutation.kind === "source.delete") {
-      await secrets.delete(secretKey(mutation.project, mutation.source));
+    // A secret no source keeps any more (its source deleted, or rotated out for good) goes.
+    const kept = storedKeys(shape);
+    for (const key of storedKeys(before)) {
+      if (!kept.has(key)) {
+        await secrets.delete(key);
+      }
     }
   }
 

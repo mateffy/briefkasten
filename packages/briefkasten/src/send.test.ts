@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { briefkasten } from "./embedded";
 import { acme, acmeDeliveries } from "./test/sdk";
-import { builtSample, randomFields, send, setPath, withValues } from "./send";
+import {
+  builtSample,
+  flattenBuilders,
+  randomFields,
+  send,
+  setPath,
+  withValues,
+  type WebhookDelivery,
+} from "./send";
 
 describe("send", () => {
   it("posts a delivery signed with the secret, which an embedded instance verifies and hands out", async () => {
-    const hooks = briefkasten({ sources: { shop: acme({ secret: "whsec_shop" }) } });
+    const hooks = briefkasten({ sources: { shop: acme({ secrets: ["whsec_shop"] }) } });
     const seen: string[] = [];
     hooks.on("shop:order.created", (event) => {
       seen.push(`${event.body.order.customer} #${event.body.order.id}`);
@@ -86,6 +94,20 @@ describe("randomFields", () => {
     expect(randomFields(() => 0, []).repo).toBe("acme/shop");
     expect(randomFields(() => 0.999).repo).toBe("example/docs");
     expect(() => randomFields(() => Number.NaN)).toThrow("nothing to pick from");
+  });
+});
+
+describe("flattenBuilders", () => {
+  it("names nested camelCase builders in snake case, and any other name as it is", () => {
+    const build = (): WebhookDelivery => ({
+      adapter: "acme",
+      event: "x",
+      payload: {},
+      sign: () => Promise.resolve({ headers: {}, body: "" }),
+    });
+    expect([
+      ...flattenBuilders({ pullRequest: { opened: build }, "orders/create": build, public: { "orders.INSERT": build } }).keys(),
+    ]).toEqual(["pull_request.opened", "orders/create", "public.orders.INSERT"]);
   });
 });
 

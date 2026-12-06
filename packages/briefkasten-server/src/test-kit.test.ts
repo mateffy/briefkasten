@@ -21,11 +21,12 @@ describe("the test kit", () => {
     const started: string[] = [];
     const echo = echoAdapter(started).create(
       {},
-      { tenant: "t", project: "p", source: "broken", secret: "s" },
+      { tenant: "t", project: "p", source: "broken", secrets: ["s"] },
     );
     const answer = (headers: Record<string, string>, body = "[]") =>
       echo.handleWebhook(new Request("http://x", { method: "POST", headers, body }), { rest: "" });
     expect((await answer({ "x-signature": "s", "x-status": "400" })).response.status).toBe(400);
+    expect((await answer({})).response.status).toBe(401);
     await expect(answer({ "x-throw": "1" })).rejects.toThrow("the adapter broke");
     await expect(echo.start?.({ source: "broken" })).rejects.toThrow("no provider");
     expect(started).toEqual(["broken:-"]);
@@ -33,7 +34,7 @@ describe("the test kit", () => {
       headers: { "x-signature": "s" },
       body: "[]",
     });
-    const any = loose.create({}, { tenant: "t", project: "p", source: "s", secret: "s" });
+    const any = loose.create({}, { tenant: "t", project: "p", source: "s", secrets: ["s"] });
     expect((await any.handleWebhook(new Request("http://x"), { rest: "" })).events).toEqual([]);
   });
 

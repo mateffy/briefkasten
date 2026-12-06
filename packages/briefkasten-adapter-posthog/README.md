@@ -13,7 +13,7 @@ import { briefkasten } from "briefkasten";
 import { posthog } from "@briefkasten/adapter-posthog";
 
 const hooks = briefkasten({
-  sources: { posthog: posthog({ secret: process.env.POSTHOG_WEBHOOK_SECRET ?? "" }) },
+  sources: { posthog: posthog({ secrets: [process.env.POSTHOG_WEBHOOK_SECRET ?? ""] }) },
 });
 
 hooks.on("posthog:error", async (event) => {

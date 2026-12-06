@@ -19,7 +19,7 @@ export function fake(secret) {
     id: "fake",
     events,
     options: {},
-    secret,
+    secrets: [secret],
     definition,
     actions: {
       echo: {

@@ -13,7 +13,7 @@ import { briefkasten } from "briefkasten";
 import { linear } from "@briefkasten/adapter-linear";
 
 const hooks = briefkasten({
-  sources: { linear: linear({ secret: process.env.LINEAR_WEBHOOK_SECRET ?? "" }) },
+  sources: { linear: linear({ secrets: [process.env.LINEAR_WEBHOOK_SECRET ?? ""] }) },
 });
 
 hooks.on("linear:issue", async (event) => {

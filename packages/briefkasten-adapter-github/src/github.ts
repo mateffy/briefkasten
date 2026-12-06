@@ -1,22 +1,18 @@
 import {
   defineBinding,
+  presetAdapter,
   recordOf,
   stringField,
   type Action,
-  type Adapter,
-  type AdapterContext,
-  type AdapterInstance,
   type AdapterBinding,
   type NewEvent,
-  type StartContext,
-  type WebhookResult,
+  type Refine,
+  type SecretInput,
 } from "briefkasten";
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import {
   checkRunEventSchema,
   checkSuiteEventSchema,
-  eventTable,
   events,
   issueCommentEventSchema,
   issuesEventSchema,
@@ -27,51 +23,16 @@ import {
   workflowRunEventSchema,
 } from "./github-schemas";
 import { githubAppAuthSchema, githubAppTokenSource, type TokenFor } from "./app-auth";
+import { githubPreset } from "./preset";
 import { deliveries, samples } from "./samples";
 import { registerWebhooks } from "./webhooks";
-const HTTP_OK = 200;
-const HTTP_ACCEPTED = 202;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_UNAUTHORIZED = 401;
-const HEX_RADIX = 16;
-const SHA256_ALGORITHM = "sha256";
-const SIGNATURE_HEADER = "x-hub-signature-256";
 
-// ──────────────────────────────────────────────────────────────
-// Signature verification (x-hub-signature-256)
-// ──────────────────────────────────────────────────────────────
-
-function hmacSha256Hex(secret: string, bytes: Uint8Array): string {
-  return createHmac(SHA256_ALGORITHM, secret).update(bytes).digest("hex");
-}
-
-function hexToBytes(hex: string): Uint8Array {
-  const bytes = new Uint8Array(hex.length / 2);
-  for (let index = 0; index < bytes.length; index++) {
-    bytes[index] = Number.parseInt(hex.slice(index * 2, index * 2 + 2), HEX_RADIX);
-  }
-  return bytes;
-}
-
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-  return timingSafeEqual(a, b);
-}
-
-/** Constant-time comparison of two "sha256=…" signature strings. */
-function signaturesEqual(expected: string, provided: string): boolean {
-  if (expected.length !== provided.length || expected.length === 0) {
-    return false;
-  }
-  return sameBytes(hexToBytes(expected), hexToBytes(provided));
-}
-
-function verifySignature(raw: Uint8Array, header: string | null, secret: string): boolean {
-  if (header === null) {
-    return false;
-  }
-  const expected = `${SHA256_ALGORITHM}=${hmacSha256Hex(secret, raw)}`;
-  return signaturesEqual(expected, header);
-}
+/**
+ * The GitHub adapter: the preset (`./preset.ts`) receives, verifies and names a delivery; the
+ * code here is what is GitHub's alone: the target of each event (a check's pull request when it
+ * names exactly one, else its commit), the repository allowlist, the actions it offers
+ * (`dispatchWorkflow`, `createComment`) and the webhook registration.
+ */
 
 // ──────────────────────────────────────────────────────────────
 // Actions (GitHub REST API)
@@ -243,15 +204,6 @@ function commentTarget(repo: string, body: Record<string, unknown>): string {
   return `${repo}:${kind}:${issue.number}`;
 }
 
-/**
- * The event's name: GitHub's `X-GitHub-Event` and, where the payload has one, its `action`
- * (`pull_request.opened`, `issues.labeled`, `push`), so a pattern can name the action.
- */
-export function eventName(header: string, body: Record<string, unknown>): string {
-  const action = body["action"];
-  return typeof action === "string" && action !== "" ? `${header}.${action}` : header;
-}
-
 function targetFor(event: string, body: Record<string, unknown>): string {
   const repo = stringField(recordOf(body["repository"]), "full_name");
   const repoLabel = repo.length > 0 ? repo : "unknown";
@@ -283,133 +235,63 @@ function targetFor(event: string, body: Record<string, unknown>): string {
   }
 }
 
-class GithubInstance implements AdapterInstance {
-  readonly actions: Readonly<Record<string, Action>>;
-  private readonly tokenFor: TokenFor;
-
-  constructor(
-    private readonly options: GithubOptions,
-    private readonly context: AdapterContext,
-  ) {
-    this.tokenFor = tokenSourceFor(options.auth);
-    this.actions = actionsFor(this.tokenFor, options.apiUrl);
-  }
-
-  async handleWebhook(request: Request): Promise<WebhookResult> {
-    const raw = new Uint8Array(await request.arrayBuffer());
-    const signature = request.headers.get(SIGNATURE_HEADER);
-    if (!verifySignature(raw, signature, this.context.secret)) {
-      return {
-        response: new Response(JSON.stringify({ error: "invalid signature" }), {
-          status: HTTP_UNAUTHORIZED,
-          headers: { "content-type": "application/json" },
-        }),
-        events: [],
-      };
-    }
-    const event = request.headers.get("x-github-event") ?? "";
-    const schema = eventTable[event];
-    if (schema === undefined) {
-      // Unknown event: ack so GitHub does not retry; nothing to publish.
-      return {
-        response: new Response(JSON.stringify({ accepted: true, event }), {
-          status: HTTP_OK,
-          headers: { "content-type": "application/json" },
-        }),
-        events: [],
-      };
-    }
-    const parsed: unknown = JSON.parse(new TextDecoder().decode(raw));
-    if (typeof parsed !== "object" || parsed === null) {
-      return {
-        response: new Response(JSON.stringify({ error: "invalid payload" }), {
-          status: HTTP_BAD_REQUEST,
-          headers: { "content-type": "application/json" },
-        }),
-        events: [],
-      };
-    }
-    const bodyRecord = recordOf(parsed);
-    const validated = schema.safeParse(bodyRecord);
-    if (!validated.success) {
-      return {
-        response: new Response(JSON.stringify({ error: "payload failed validation" }), {
-          status: HTTP_BAD_REQUEST,
-          headers: { "content-type": "application/json" },
-        }),
-        events: [],
-      };
-    }
-    const body = recordOf(validated.data);
+/**
+ * What the code adds to an event the preset made: its target, and nothing for a repository
+ * outside the allowlist (acknowledged, so GitHub does not retry).
+ */
+function refineFor(options: GithubOptions): Refine {
+  return (event, context): readonly NewEvent[] | { readonly ignored: string } => {
+    const body = recordOf(context.json);
     const repo = stringField(recordOf(body["repository"]), "full_name");
-    const allowlist = this.options.repos;
+    const allowlist = options.repos;
     if (allowlist !== undefined && allowlist.length > 0 && !allowlist.includes(repo)) {
-      return {
-        response: new Response(JSON.stringify({ accepted: true, ignored: "repo" }), {
-          status: HTTP_OK,
-          headers: { "content-type": "application/json" },
-        }),
-        events: [],
-      };
+      return { ignored: "repo" };
     }
-    const newEvent: NewEvent = {
-      event: eventName(event, body),
-      target: targetFor(event, body),
-      body,
-    };
-    return {
-      response: new Response(JSON.stringify({ accepted: true }), {
-        status: HTTP_ACCEPTED,
-        headers: { "content-type": "application/json" },
-      }),
-      events: [newEvent],
-    };
-  }
+    return [{ ...event, target: targetFor(context.headers.get("x-github-event") ?? "", body) }];
+  };
+}
 
+/** The `github` adapter's definition, which a JSON config names as `"adapter": "github"`. */
+export const adapter = presetAdapter(githubPreset, {
+  options: githubOptionsSchema,
+  deliveries,
+  samples,
+  actions: (options) => {
+    const parsed = githubOptionsSchema.parse(options);
+    return actionsFor(tokenSourceFor(parsed.auth), parsed.apiUrl);
+  },
+  refine: (options) => refineFor(githubOptionsSchema.parse(options)),
   /**
-   * Declarative webhook registration: for each repo in `repos`, ensure a
-   * webhook pointing at the source's hook URL exists with
-   * the configured secret and event set. Idempotent: creating is a no-op
-   * when a hook with the same URL already exists; an existing hook is
+   * Declarative webhook registration: for each repo in `repos`, ensure a webhook pointing at the
+   * source's hook URL exists with the source's newest secret and the event set. Idempotent:
+   * creating is a no-op when a hook with the same URL already exists; an existing hook is
    * repaired (events/active) but foreign hooks are never touched.
    */
-  async start(context: StartContext): Promise<void> {
-    if (this.options.registerWebhooks !== true) {
+  start: (options, context) => async (start) => {
+    const parsed = githubOptionsSchema.parse(options);
+    if (parsed.registerWebhooks !== true) {
       return;
     }
     await registerWebhooks(
       {
-        tokenFor: this.tokenFor,
-        webhookSecret: this.context.secret,
+        tokenFor: tokenSourceFor(parsed.auth),
+        webhookSecret: context.secrets[0] ?? "",
         eventsTable: events,
         // exactOptionalPropertyTypes: omit keys rather than pass undefined.
-        ...(this.options.apiUrl === undefined ? {} : { apiUrl: this.options.apiUrl }),
-        ...(this.options.repos === undefined ? {} : { repos: this.options.repos }),
-        ...(this.options.webhookEvents === undefined
-          ? {}
-          : { webhookEvents: this.options.webhookEvents }),
+        ...(parsed.apiUrl === undefined ? {} : { apiUrl: parsed.apiUrl }),
+        ...(parsed.repos === undefined ? {} : { repos: parsed.repos }),
+        ...(parsed.webhookEvents === undefined ? {} : { webhookEvents: parsed.webhookEvents }),
       },
-      context,
+      start,
     );
-  }
-}
-
-/** The `github` adapter's definition, which a JSON config names as `"adapter": "github"`. */
-export const adapter: Adapter<GithubOptions> = {
-  id: "github",
-  name: "GitHub",
-  samples,
-  optionsSchema: githubOptionsSchema,
-  events,
-  create: (options: GithubOptions, context: AdapterContext): AdapterInstance =>
-    new GithubInstance(options, context),
-};
+  },
+});
 
 /**
  * The `github` adapter builder, for a source in a TypeScript config or an embedded app:
  *
  *   sources: {
- *     github: github({ secret: env("GITHUB_WEBHOOK_SECRET"), auth: { kind: "token", token: env("GITHUB_TOKEN") } }),
+ *     github: github({ secrets: [env("GITHUB_WEBHOOK_SECRET")], auth: { kind: "token", token: env("GITHUB_TOKEN") } }),
  *   }
  *
  * `github.events` builds GitHub's deliveries, typed and signed the way GitHub signs:
@@ -417,14 +299,14 @@ export const adapter: Adapter<GithubOptions> = {
  */
 export const github = Object.assign(
   (
-    input: GithubOptions & { readonly secret: string | undefined },
+    input: GithubOptions & { readonly secrets: readonly SecretInput[] },
   ): AdapterBinding<"github", typeof events> => {
-    const { secret, ...options } = input;
+    const { secrets, ...options } = input;
     return defineBinding({
       id: "github",
       events,
       options,
-      secret,
+      secrets,
       definition: adapter,
       actions: actionsFor(tokenSourceFor(options.auth), options.apiUrl),
     });

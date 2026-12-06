@@ -1,0 +1,58 @@
+import { recordOf, type KeyValueStore } from "briefkasten";
+
+/**
+ * The migrations of the tenants a store keeps (a `multi` instance's key-value store, a Cloudflare
+ * tenant's Durable Object): each step rewrites every stored tenant from one schema to the next,
+ * once, and the store records the schema it reached. The readers only know the newest shape: an
+ * older row is migrated, never read as it was.
+ */
+
+/** Where a stored tenant is kept: `tenant:<name>`. */
+export const TENANT_PREFIX = "tenant:";
+
+/** Where the store records the schema its tenants have. */
+export const SCHEMA_KEY = "schema:tenants";
+
+/** A tenant row, from the schema before a step to the one after it. */
+type Step = (tenant: Readonly<Record<string, unknown>>) => Record<string, unknown>;
+
+/**
+ * A source's one `secret` becomes `secrets`, a list of one that does not expire. A source that
+ * has no `secret` is left as it is.
+ */
+function secretsAsList(tenant: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const projects = Object.entries(recordOf(tenant["projects"])).map(([name, value]) => {
+    const project = recordOf(value);
+    const sources = Object.entries(recordOf(project["sources"])).map(([source, each]) => {
+      const { secret, ...rest } = recordOf(each);
+      return typeof secret === "string"
+        ? [source, { ...rest, secrets: [{ value: secret, expiresAt: null }] }]
+        : [source, rest];
+    });
+    return [name, { ...project, sources: Object.fromEntries(sources) }];
+  });
+  return { ...tenant, projects: Object.fromEntries(projects) };
+}
+
+/** The steps, in order: `STEPS[n]` takes schema `n + 1` to `n + 2`. */
+export const STEPS: readonly Step[] = [secretsAsList];
+
+/** The schema the stored tenants have once every step ran. */
+export const TENANTS_SCHEMA = STEPS.length + 1;
+
+/** Runs the steps a store's tenants have not had yet, and records the schema they reached. */
+export async function migrateTenants(kv: KeyValueStore): Promise<void> {
+  const recorded = await kv.get(SCHEMA_KEY);
+  const from = recorded === undefined ? 1 : Number(recorded);
+  if (from >= TENANTS_SCHEMA) {
+    return;
+  }
+  for (const entry of await kv.list(TENANT_PREFIX)) {
+    const migrated = STEPS.slice(from - 1).reduce<Readonly<Record<string, unknown>>>(
+      (tenant, step) => step(tenant),
+      recordOf(JSON.parse(entry.value)),
+    );
+    await kv.put(entry.key, JSON.stringify(migrated));
+  }
+  await kv.put(SCHEMA_KEY, String(TENANTS_SCHEMA));
+}

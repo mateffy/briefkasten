@@ -5,7 +5,7 @@ import { BriefkastenError } from "./errors";
 import { NO_LIMITS } from "./model";
 
 const config: DesiredConfig = {
-  schema: 1,
+  schema: 2,
   tenant: "acme",
   version: 3,
   issuedAt: "2026-12-01T00:00:00Z",
@@ -15,7 +15,14 @@ const config: DesiredConfig = {
   projects: [
     {
       name: "web",
-      sources: [{ name: "gh", adapter: "github", options: { repos: [] }, secret: "whsec" }],
+      sources: [
+        {
+          name: "gh",
+          adapter: "github",
+          options: { repos: [] },
+          secrets: [{ value: "whsec", expiresAt: null }],
+        },
+      ],
       routes: [{ match: { event: "push" }, to: ["ci"] }],
     },
   ],
@@ -88,7 +95,13 @@ describe("tenantOfDesired", () => {
       projects: {
         default: { sources: {}, routes: [] },
         web: {
-          sources: { gh: { adapter: "github", options: { repos: [] }, secret: "whsec" } },
+          sources: {
+            gh: {
+              adapter: "github",
+              options: { repos: [] },
+              secrets: [{ value: "whsec", expiresAt: null }],
+            },
+          },
           routes: [{ match: { event: "push" }, to: ["ci"] }],
         },
       },

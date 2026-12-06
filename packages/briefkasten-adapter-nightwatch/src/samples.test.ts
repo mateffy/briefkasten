@@ -8,7 +8,7 @@ describe("nightwatch samples", () => {
     const context = { secret: "nw_test", now: Date.now(), id: "dlv_1" };
     const instance = adapter.create(
       {},
-      { tenant: "t", project: "p", source: "nightwatch", secret: context.secret },
+      { tenant: "t", project: "p", source: "nightwatch", secrets: [context.secret] },
     );
     const events: string[] = [];
     for (const sample of samples) {
@@ -31,7 +31,7 @@ describe("nightwatch samples", () => {
 describe("nightwatch builders, embedded", () => {
   it("every builder's delivery, sent signed, is verified by an embedded app and runs its handlers", async () => {
     const secret = "nw_test";
-    const hooks = briefkasten({ sources: { nw: nightwatch({ secret }) }, log: () => undefined });
+    const hooks = briefkasten({ sources: { nw: nightwatch({ secrets: [secret] }) }, log: () => undefined });
     const titles: string[] = [];
     const events: string[] = [];
     hooks.on("nw:error", (event) => {

@@ -1,5 +1,6 @@
+import { adapterRegistry } from "@briefkasten/presets";
 import { describe, expect, it } from "vitest";
-import { echoAdapter, memoryConfig, registry, settingsFor, tenant, tokenFor } from "./test-kit";
+import { echoAdapter, memoryConfig, settingsFor, tenant, tokenFor } from "./test-kit";
 import { Instances, allSources, findSource, hookUrlOf, stateOf, tenantOf } from "./state";
 
 async function state(hookPath?: string) {
@@ -16,8 +17,8 @@ async function state(hookPath?: string) {
     await memoryConfig(settings, [
       tenant("default", {
         projects: {
-          web: { sources: { hook: { adapter: "echo", options: {}, secret: "a" } }, routes: [] },
-          api: { sources: { other: { adapter: "echo", options: {}, secret: "b" } }, routes: [] },
+          web: { sources: { hook: { adapter: "echo", options: {}, secrets: [{ value: "a", expiresAt: null }] } }, routes: [] },
+          api: { sources: { other: { adapter: "echo", options: {}, secrets: [{ value: "b", expiresAt: null }] } }, routes: [] },
         },
         tokens: {
           watcher: await tokenFor("sub", "subscribe"),
@@ -73,15 +74,30 @@ describe("the gateway's state", () => {
 describe("Instances", () => {
   it("makes an adapter's instance once, and again when the source changes", async () => {
     const built = await state();
-    const instances = new Instances(registry([echoAdapter()]));
+    const instances = new Instances(adapterRegistry([echoAdapter()]), Date.now);
     const [ref] = allSources(built);
     if (ref === undefined) {
       throw new Error("a source");
     }
     const first = await instances.get(ref);
     expect(await instances.get(ref)).toBe(first);
-    const changed = await instances.get({ ...ref, source: { ...ref.source, secret: "new" } });
+    const changed = await instances.get({
+      ...ref,
+      source: { ...ref.source, secrets: [{ value: "new", expiresAt: null }] },
+    });
     expect(changed).not.toBe(first);
+    // A rotated-out secret that expired is no longer one the instance verifies with.
+    const expired = await instances.get({
+      ...ref,
+      source: {
+        ...ref.source,
+        secrets: [
+          { value: "new", expiresAt: null },
+          { value: "old", expiresAt: "2000-01-01T00:00:00.000Z" },
+        ],
+      },
+    });
+    expect(expired).toBe(changed);
     await expect(instances.adapterOf("echo", { label: 3 })).rejects.toThrow(
       "invalid options for echo",
     );

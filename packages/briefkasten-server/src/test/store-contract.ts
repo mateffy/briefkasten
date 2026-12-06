@@ -64,6 +64,21 @@ export function describeEventStore(
   }
 
   describe(`${name}: events`, () => {
+    it("keeps a refused delivery, which has no target", async () => {
+      const { events, close } = await open();
+      const refused = storedEvent({
+        id: "r1",
+        target: "",
+        event: "unverified",
+        body: {},
+        verification: { ok: false, method: "github", reason: "bad signature" },
+      });
+      await events.append(refused);
+      expect(await events.get("acme", "r1")).toEqual(refused);
+      expect(ids(await events.list("acme", { limit: 10 }))).toEqual(["r1"]);
+      close?.();
+    });
+
     it("keeps events in arrival order and resumes after an id", async () => {
       const { events, close } = await open();
       await events.append(storedEvent({ id: "a" }));

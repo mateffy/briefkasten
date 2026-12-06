@@ -154,7 +154,7 @@ describe("an instance from its config", () => {
     );
     await opened.close();
     expect(Object.keys(JSON.parse(await readFile(join(dir, SECRETS_FILE), "utf8")))).toEqual([
-      "demo/gh",
+      expect.stringMatching(/^demo\/gh@\d+$/),
     ]);
     expect((await readdir(dir)).toSorted()).toEqual(
       ["briefkasten.config.json", SECRETS_FILE, "events.db"].toSorted(),
@@ -178,7 +178,7 @@ describe("an instance from its config", () => {
     await mkdir(join(dir, "projects"));
     await writeFile(
       join(dir, "projects", "web.json"),
-      JSON.stringify({ sources: { hook: { adapter: "generic", secret: "s3cret" } } }),
+      JSON.stringify({ sources: { hook: { adapter: "generic", secrets: ["s3cret"] } } }),
     );
     const capture = join(dir, "captured");
     const opened = await openInstance({
@@ -301,7 +301,7 @@ describe("a served instance", () => {
   it("serves every route privately and the hooks publicly, and streams over WebSockets", async () => {
     const { path } = await configAt({
       ...PERSONAL,
-      projects: { web: { sources: { hook: { adapter: "generic", secret: "s3cret" } } } },
+      projects: { web: { sources: { hook: { adapter: "generic", secrets: ["s3cret"] } } } },
     });
     const running = await serveInstance({
       configPath: path,

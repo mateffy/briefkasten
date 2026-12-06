@@ -1,10 +1,11 @@
 import {
   builtSample,
+  signerOf,
   type AdapterSample,
   type DeliveryBuilder,
   type WebhookDelivery,
 } from "briefkasten";
-import { keyOf, signatureOf } from "./signature";
+import { posthogPreset } from "./preset";
 
 /**
  * PostHog's error tracking deliveries, typed: the JSON Body `docs/posthog.md` tells to paste,
@@ -18,27 +19,11 @@ import { keyOf, signatureOf } from "./signature";
 const PROJECT = 12345;
 const ISSUE = "01936f3a-4b5c-7d8e-9f00-112233445566";
 const TITLE = "TypeError: Cannot read properties of undefined (reading 'total')";
-const MS_PER_SECOND = 1000;
+const signer = signerOf(posthogPreset.spec);
 
-const sign: WebhookDelivery["sign"] = (payload, context) => {
-  const body = JSON.stringify(payload);
-  const timestamp = String(Math.floor(context.now / MS_PER_SECOND));
-  const key = keyOf(context.secret);
-  const signature =
-    key === undefined
-      ? ""
-      : signatureOf(key, context.id, timestamp, new TextEncoder().encode(body));
-  return {
-    headers: {
-      "content-type": "application/json",
-      "user-agent": "PostHog",
-      "webhook-id": context.id,
-      "webhook-timestamp": timestamp,
-      "webhook-signature": `v1,${signature}`,
-    },
-    body,
-  };
-};
+/** Signs a payload as PostHog does: the preset's signer, Standard Webhooks. */
+const sign: WebhookDelivery["sign"] = (payload, context) =>
+  signer(payload, context, { "user-agent": "PostHog" });
 
 function issue(event: string, status: string): DeliveryBuilder {
   return (fields = {}) => ({

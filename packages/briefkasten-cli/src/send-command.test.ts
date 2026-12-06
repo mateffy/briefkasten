@@ -20,7 +20,7 @@ function source(options: Readonly<Record<string, unknown>> = {}) {
 
 /** A remote target whose source posts to an embedded app that verifies it as GitHub's. */
 function remote(h: Harness, options: Readonly<Record<string, unknown>> = {}) {
-  const hooks = briefkasten({ sources: { gh: github({ secret: SECRET }) }, log: () => undefined });
+  const hooks = briefkasten({ sources: { gh: github({ secrets: [SECRET] }) }, log: () => undefined });
   const seen: { event: string; repo: string; title: string }[] = [];
   hooks.on("gh:**", (event) => {
     const body = event.body;
@@ -200,12 +200,14 @@ describe("briefkasten send", () => {
     const h = await harness({ BRIEFKASTEN_URL: "https://a.example", BRIEFKASTEN_TOKEN: "tok" });
     h.routes.push(
       on("GET", "/api/v1/projects/default/sources", () =>
-        json({ sources: [{ ...source(), adapter: "gitlab" }] }),
+        json({ sources: [{ ...source(), adapter: "acme-crm" }] }),
       ),
     );
     await sendWith(h, ["--secret", SECRET]);
     expect(h.io.err).toEqual([
-      "error: the CLI cannot build gitlab deliveries (it can: generic, github, linear, nightwatch, posthog, sentry)",
+      expect.stringMatching(
+        /^error: the CLI cannot build acme-crm deliveries \(it can: generic, github, linear, .*, stripe, /,
+      ),
     ]);
   });
 });

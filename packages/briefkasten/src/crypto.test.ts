@@ -8,7 +8,6 @@ import {
   randomBytes,
   randomToken,
   sha256Hex,
-  sourceSecret,
   toBase64Url,
   toHex,
   userCode,
@@ -55,11 +54,6 @@ describe("random values", () => {
     expect(base62Token("bk_sub", skewed)).toBe(`bk_sub_${"1".repeat(40)}`);
     expect(calls).toBe(2);
     expect(base62Token("bk_sub", randomBytes)).toMatch(/^bk_sub_[0-9A-Za-z]{40}$/);
-  });
-
-  it("makes a source secret a Standard Webhooks one: whsec_ and base64 of 32 bytes", () => {
-    expect(sourceSecret(fixed(0))).toBe(`whsec_${btoa("\0".repeat(32))}`);
-    expect(sourceSecret(randomBytes)).toMatch(/^whsec_[A-Za-z0-9+/]{43}=$/);
   });
 
   it("takes the platform's random bytes", () => {

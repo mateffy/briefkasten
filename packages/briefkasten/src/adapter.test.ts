@@ -12,27 +12,39 @@ const definition: Adapter<{ readonly token: string }> = {
 };
 
 describe("defineBinding", () => {
-  it("keeps the id, events, options, secret and definition", () => {
+  it("keeps the id, events, options, secrets and definition", () => {
     const binding = defineBinding({
       id: "fake",
       events: definition.events,
       options: { token: "t" },
-      secret: "s3cret",
+      secrets: ["s3cret", { value: "old-one", expiresAt: "2026-12-07T00:00:00.000Z" }],
       definition,
     });
     expect(binding.id).toBe("fake");
     expect(binding.events).toBe(definition.events);
     expect(binding.options).toEqual({ token: "t" });
-    expect(binding.secret).toBe("s3cret");
+    expect(binding.secrets).toEqual([
+      { value: "s3cret", expiresAt: null },
+      { value: "old-one", expiresAt: "2026-12-07T00:00:00.000Z" },
+    ]);
     expect(binding.definition).toBe(definition);
   });
 
   it("refuses a source without a secret, as an unset environment variable gives it", () => {
-    for (const secret of [undefined, ""]) {
+    for (const secret of [undefined, "", { value: undefined, expiresAt: "2026-12-07T00:00:00Z" }]) {
       expect(() =>
-        defineBinding({ id: "fake", events: definition.events, options: {}, secret, definition }),
+        defineBinding({
+          id: "fake",
+          events: definition.events,
+          options: {},
+          secrets: [secret],
+          definition,
+        }),
       ).toThrow("the fake source needs a secret: is its environment variable set?");
     }
+    expect(() =>
+      defineBinding({ id: "fake", events: definition.events, options: {}, secrets: [], definition }),
+    ).toThrow('the fake source needs a secret: give it secrets: [env("…")]');
   });
 
   it("defaults actions to an empty record and keeps given ones", () => {
@@ -40,7 +52,7 @@ describe("defineBinding", () => {
       id: "fake",
       events: definition.events,
       options: {},
-      secret: "s",
+      secrets: ["s"],
       definition,
     });
     expect(bare.actions).toEqual({});
@@ -49,7 +61,7 @@ describe("defineBinding", () => {
       id: "fake",
       events: definition.events,
       options: {},
-      secret: "s",
+      secrets: ["s"],
       definition,
       actions: { ping: action },
     });

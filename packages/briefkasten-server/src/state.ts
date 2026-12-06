@@ -1,6 +1,7 @@
 import {
   BriefkastenError,
   DEFAULT_TENANT,
+  liveSecrets,
   messageOf,
   withDefaultProject,
   type Adapter,
@@ -105,12 +106,15 @@ export interface Mounted {
 
 /**
  * The adapter instances, made on first use and made again when a source's adapter, options or
- * secret change.
+ * live secrets change (a rotated-out secret expiring changes them too).
  */
 export class Instances {
   private readonly mounted = new Map<string, { readonly key: string; readonly value: Mounted }>();
 
-  constructor(private readonly registry: AdapterRegistry) {}
+  constructor(
+    private readonly registry: AdapterRegistry,
+    private readonly now: () => number,
+  ) {}
 
   /** The adapter a source names; refuses an unknown adapter or options it does not accept. */
   async adapterOf(id: string, options: unknown): Promise<Adapter<unknown>> {
@@ -133,7 +137,8 @@ export class Instances {
 
   async get(ref: SourceRef): Promise<Mounted> {
     const where = `${ref.tenant.name}/${ref.project}/${ref.name}`;
-    const key = JSON.stringify([ref.source.adapter, ref.source.options, ref.source.secret]);
+    const secrets = liveSecrets(ref.source.secrets, this.now());
+    const key = JSON.stringify([ref.source.adapter, ref.source.options, secrets]);
     const known = this.mounted.get(where);
     if (known?.key === key) {
       return known.value;
@@ -143,7 +148,8 @@ export class Instances {
       tenant: ref.tenant.name,
       project: ref.project,
       source: ref.name,
-      secret: ref.source.secret,
+      secrets,
+      now: this.now,
     });
     const value = { adapter, instance };
     this.mounted.set(where, { key, value });

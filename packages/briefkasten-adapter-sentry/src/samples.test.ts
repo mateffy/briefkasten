@@ -8,7 +8,7 @@ describe("sentry samples", () => {
     const context = { secret: "sentry_test", now: Date.parse("2026-12-03T12:00:00Z"), id: "req_1" };
     const instance = adapter.create(
       {},
-      { tenant: "t", project: "p", source: "sentry", secret: context.secret },
+      { tenant: "t", project: "p", source: "sentry", secrets: [context.secret] },
     );
     const events: string[] = [];
     for (const sample of samples) {
@@ -94,7 +94,7 @@ describe("sentry samples", () => {
 describe("sentry builders, embedded", () => {
   it("every builder's delivery, sent signed, is verified by an embedded app and runs its handlers", async () => {
     const secret = "sentry_test";
-    const hooks = briefkasten({ sources: { sentry: sentry({ secret }) }, log: () => undefined });
+    const hooks = briefkasten({ sources: { sentry: sentry({ secrets: [secret] }) }, log: () => undefined });
     const titles: string[] = [];
     const events: string[] = [];
     hooks.on("sentry:issue.created", (event) => {

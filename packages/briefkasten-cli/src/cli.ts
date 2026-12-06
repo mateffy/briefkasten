@@ -1,6 +1,7 @@
 import { openApiDocument, recordOf } from "briefkasten";
 import type { CommandDef } from "citty";
 import { actionCommand } from "./action-command";
+import { adaptersCommand } from "./adapters-command";
 import { billingCommand } from "./billing";
 import { GROUPS, USAGE, WHOAMI } from "./catalog";
 import { commandsCommand } from "./commands";
@@ -79,6 +80,7 @@ export function buildCli(deps: Deps): CommandDef {
       init: initCommand(deps),
       project: group(deps, "project"),
       source: group(deps, "source", { samples: samplesCommand(deps) }),
+      adapters: adaptersCommand(deps),
       route: group(deps, "route"),
       token: group(deps, "token"),
       events: eventsCommand(deps),

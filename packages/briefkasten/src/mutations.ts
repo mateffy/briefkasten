@@ -1,4 +1,5 @@
 import { BriefkastenError } from "./errors";
+import { rotatedSecrets } from "./secrets";
 import {
   DEFAULT_PROJECT,
   withDefaultProject,
@@ -23,14 +24,23 @@ export type Mutation =
       readonly source: string;
       readonly adapter: string;
       readonly options: Readonly<Record<string, unknown>>;
+      /** Its first secret. */
       readonly secret: string;
+      /** When it is made (epoch ms). */
+      readonly at: number;
     }
   | {
       readonly kind: "source.update";
       readonly project: string;
       readonly source: string;
       readonly options?: Readonly<Record<string, unknown>>;
-      readonly secret?: string;
+      /** A new secret: it comes first, and the others keep verifying for `graceSeconds`. */
+      readonly rotate?: {
+        readonly secret: string;
+        readonly graceSeconds: number;
+        /** When it is rotated (epoch ms). */
+        readonly at: number;
+      };
     }
   | { readonly kind: "source.delete"; readonly project: string; readonly source: string }
   | { readonly kind: "routes.set"; readonly project: string; readonly routes: readonly Route[] }
@@ -39,8 +49,11 @@ export type Mutation =
 
 /** How the keeper holds what a mutation brings: a secret, a token. */
 export interface Keep<S, T> {
-  /** The secret as the keeper holds it: the value, or a reference to where it put it. */
-  secret(value: string, project: string, source: string): S;
+  /**
+   * The secret as the keeper holds it: the value, or a reference to where it put it. `at` (epoch
+   * ms) is when it was made, so a keeper can tell a source's secrets apart.
+   */
+  secret(value: string, project: string, source: string, at: number): S;
   token(token: Token): T;
 }
 
@@ -107,7 +120,12 @@ export function applyMutation<S, T>(
       const source: SourceShape<S> = {
         adapter: mutation.adapter,
         options: mutation.options,
-        secret: keep.secret(mutation.secret, mutation.project, mutation.source),
+        secrets: [
+          {
+            value: keep.secret(mutation.secret, mutation.project, mutation.source, mutation.at),
+            expiresAt: null,
+          },
+        ],
       };
       return withProject(shape, mutation.project, {
         ...project,
@@ -117,13 +135,19 @@ export function applyMutation<S, T>(
     case "source.update": {
       const project = projectOf(shape, mutation.project);
       const source = sourceOf(project, mutation.project, mutation.source);
+      const { rotate } = mutation;
       const next: SourceShape<S> = {
         adapter: source.adapter,
         options: mutation.options ?? source.options,
-        secret:
-          mutation.secret === undefined
-            ? source.secret
-            : keep.secret(mutation.secret, mutation.project, mutation.source),
+        secrets:
+          rotate === undefined
+            ? source.secrets
+            : rotatedSecrets(
+                source.secrets,
+                keep.secret(rotate.secret, mutation.project, mutation.source, rotate.at),
+                rotate.graceSeconds,
+                rotate.at,
+              ),
       };
       return withProject(shape, mutation.project, {
         ...project,

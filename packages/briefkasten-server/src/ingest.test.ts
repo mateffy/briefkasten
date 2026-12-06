@@ -35,7 +35,7 @@ async function limited(
         limits: { ...UNLIMITED, ...limits },
         projects: {
           web: {
-            sources: { hook: { adapter: "echo", options: {}, secret: "s3cret" } },
+            sources: { hook: { adapter: "echo", options: {}, secrets: [{ value: "s3cret", expiresAt: null }] } },
             routes: [],
           },
         },
@@ -46,6 +46,17 @@ async function limited(
 }
 
 describe("a delivery", () => {
+  it("is published once per delivery id within its window, and a repeat only acknowledged", async () => {
+    const world = await personal();
+    const repeated = { event: "ping", target: "a", body: {}, dedupe: { id: "dlv-1", ttlSeconds: 60 } };
+    expect((await send(world, repeated)).status).toBe(202);
+    expect((await send(world, repeated)).status).toBe(202);
+    expect((await send(world, { ...repeated, dedupe: { id: "dlv-2", ttlSeconds: 60 } })).status).toBe(202);
+    const kept = await world.store.list("default", { limit: 10 });
+    expect(kept.map((each) => each.event)).toEqual(["ping", "ping"]);
+  });
+
+
   it("is verified by its source's adapter, kept without credentials, counted and handed out", async () => {
     const world = await personal();
     const response = await send(world, { event: "ping", target: "a", body: { n: 1 } }, "s3cret", {
@@ -120,7 +131,7 @@ describe("a delivery", () => {
           status: "suspended",
           projects: {
             web: {
-              sources: { hook: { adapter: "echo", options: {}, secret: "s3cret" } },
+              sources: { hook: { adapter: "echo", options: {}, secrets: [{ value: "s3cret", expiresAt: null }] } },
               routes: [],
             },
           },
@@ -224,7 +235,7 @@ describe("a delivery", () => {
       tenants: [
         tenant("default", {
           projects: {
-            web: { sources: { hook: { adapter: "broken", options: {}, secret: "s" } }, routes: [] },
+            web: { sources: { hook: { adapter: "broken", options: {}, secrets: [{ value: "s", expiresAt: null }] } }, routes: [] },
           },
         }),
       ],

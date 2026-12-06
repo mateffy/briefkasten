@@ -21,14 +21,11 @@ export {
 } from "./linear-schemas";
 export {
   adapter,
-  DELIVERY_WINDOW_MS,
-  isFresh,
   linear,
-  linearOptionsSchema,
-  signatureOf,
-  signaturesEqual,
+  refineDelivery,
   toIssueEvent,
   toLinearEvent,
   type LinearEvents,
   type LinearOptions,
 } from "./linear";
+export { linearPreset } from "./preset";

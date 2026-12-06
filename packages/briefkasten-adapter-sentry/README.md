@@ -13,7 +13,7 @@ import { briefkasten } from "briefkasten";
 import { sentry } from "@briefkasten/adapter-sentry";
 
 const hooks = briefkasten({
-  sources: { sentry: sentry({ secret: process.env.SENTRY_CLIENT_SECRET ?? "" }) },
+  sources: { sentry: sentry({ secrets: [process.env.SENTRY_CLIENT_SECRET ?? ""] }) },
 });
 
 hooks.on("sentry:issue.created", async (event) => {

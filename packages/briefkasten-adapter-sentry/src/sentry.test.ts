@@ -1,16 +1,11 @@
+import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
-import {
-  adapter,
-  alertRuleTarget,
-  isAction,
-  isResource,
-  issueTarget,
-  sentry,
-  sentryInstance,
-  toSentryEvent,
-} from "./sentry";
-import { signatureOf } from "./signature";
+import { adapter, sentry } from "./sentry";
+
+/** HMAC-SHA256 of the raw body, lowercase hex, as Sentry computes it. */
+function signatureOf(secret: string, body: Uint8Array): string {
+  return createHmac("sha256", secret).update(body).digest("hex");
+}
 
 const SECRET = "sentry-client-secret";
 
@@ -52,8 +47,9 @@ function request(
 
 async function handle(
   incoming: Request,
-): Promise<{ readonly status: number; readonly answer: unknown; readonly events: unknown }> {
-  const result = await sentryInstance(SECRET).handleWebhook(incoming, { rest: "" });
+): Promise<{ readonly status: number; readonly answer: unknown; readonly events: readonly unknown[] }> {
+  const instance = adapter.create({}, { tenant: "t", project: "p", source: "sentry", secrets: [SECRET] });
+  const result = await instance.handleWebhook(incoming, { rest: "" });
   return {
     status: result.response.status,
     answer: await result.response.json(),
@@ -62,19 +58,22 @@ async function handle(
 }
 
 describe("resources and actions", () => {
-  it("knows the four resources it publishes and their documented actions", () => {
-    expect(isResource("issue")).toBe(true);
-    expect(isResource("metric_alert")).toBe(true);
-    expect(isResource("installation")).toBe(false);
-    expect(isResource("toString")).toBe(false);
-    expect(isAction("issue", "assigned")).toBe(true);
-    expect(isAction("issue", "deleted")).toBe(false);
-    expect(isAction("metric_alert", "warning")).toBe(true);
-  });
-
-  it("addresses an issue by its id, and a metric alert by its rule", () => {
-    expect(issueTarget("12")).toBe("issue:12");
-    expect(alertRuleTarget("7")).toBe("alert_rule:7");
+  it("publishes the four resources' documented actions, and acknowledges any other", async () => {
+    for (const [resource, action, published] of [
+      ["issue", "assigned", true],
+      ["issue", "deleted", false],
+      ["metric_alert", "warning", true],
+      ["installation", "created", false],
+      ["toString", "created", false],
+    ] as const) {
+      const data =
+        resource === "metric_alert"
+          ? { metric_alert: { id: "4", alert_rule: { id: 7, name: "Too many errors" } } }
+          : ISSUE.data;
+      const result = await handle(request(JSON.stringify({ action, data }), resource));
+      expect(result.status, `${resource}.${action}`).toBe(202);
+      expect(result.events, `${resource}.${action}`).toHaveLength(published ? 1 : 0);
+    }
   });
 });
 
@@ -92,26 +91,25 @@ describe("a delivery", () => {
     ]);
   });
 
-  it("addresses errors and event alerts by their issue, metric alerts by their rule", () => {
+  it("addresses errors and event alerts by their issue, metric alerts by their rule", async () => {
     const event = { event_id: "bb78", issue_id: 1170820242, title: "ReferenceError", project: 1 };
-    expect(toSentryEvent("error", { action: "created", data: { error: event } })).toMatchObject({
+    const first = async (body: unknown, resource: string): Promise<unknown> =>
+      (await handle(request(JSON.stringify(body), resource))).events[0];
+    expect(await first({ action: "created", data: { error: event } }, "error")).toMatchObject({
       event: "error.created",
       target: "issue:1170820242",
       body: { data: { error: { issue_id: "1170820242", project: "1" } } },
     });
     expect(
-      toSentryEvent("event_alert", {
-        action: "triggered",
-        data: { event, triggered_rule: "Very Important Alert!" },
-      }),
+      await first({ action: "triggered", data: { event, triggered_rule: "Very Important Alert!" } }, "event_alert"),
     ).toMatchObject({ event: "event_alert.triggered", target: "issue:1170820242" });
     expect(
-      toSentryEvent("metric_alert", {
-        action: "critical",
-        data: { metric_alert: { id: "4", alert_rule: { id: 7, name: "Too many errors" } } },
-      }),
+      await first(
+        { action: "critical", data: { metric_alert: { id: "4", alert_rule: { id: 7, name: "Too many errors" } } } },
+        "metric_alert",
+      ),
     ).toMatchObject({ event: "metric_alert.critical", target: "alert_rule:7" });
-    expect(toSentryEvent("issue", { action: "created", data: {} })).toBeInstanceOf(z.ZodError);
+    expect((await handle(request(JSON.stringify({ action: "created", data: {} })))).status).toBe(400);
   });
 
   it("is refused without a signature, with a wrong one, and with one of another secret", async () => {
@@ -180,7 +178,7 @@ describe("the adapter", () => {
   it("verifies with the source's secret from its context", async () => {
     const instance = adapter.create(
       {},
-      { tenant: "t", project: "p", source: "sentry", secret: SECRET },
+      { tenant: "t", project: "p", source: "sentry", secrets: [SECRET] },
     );
     const result = await instance.handleWebhook(request(JSON.stringify(ISSUE)), { rest: "" });
     expect(result.response.status).toBe(202);
@@ -188,10 +186,10 @@ describe("the adapter", () => {
     expect(adapter.name).toBe("Sentry");
   });
 
-  it("is a source in a TypeScript config, its secret beside its options", () => {
-    const binding = sentry({ secret: SECRET });
+  it("is a source in a TypeScript config, its secrets beside its options", () => {
+    const binding = sentry({ secrets: [SECRET] });
     expect(binding.id).toBe("sentry");
-    expect(binding.secret).toBe(SECRET);
+    expect(binding.secrets).toEqual([{ value: SECRET, expiresAt: null }]);
     expect(binding.options).toEqual({});
     expect(binding.definition).toBe(adapter);
     expect(Object.keys(binding.events)).toEqual(["issue", "error", "event_alert", "metric_alert"]);

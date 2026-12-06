@@ -68,7 +68,7 @@ function instanceFor(binding: AdapterBinding<"github", EventsTable>): TestInstan
     tenant: "default",
     project: "default",
     source: "github",
-    secret: binding.secret,
+    secrets: binding.secrets.map((each) => each.value),
   });
   return {
     handleWebhook: (incoming) => instance.handleWebhook(incoming, { rest: "" }),
@@ -117,7 +117,7 @@ function request(body: Record<string, unknown>, headers: Record<string, string> 
 // Stub GitHub REST API for the declarative webhook registration tests
 describe("github adapter", () => {
   it("verifies the signature and publishes a push event", async () => {
-    const binding = github({ secret: SECRET, auth: { kind: "token", token: TOKEN } });
+    const binding = github({ secrets: [SECRET], auth: { kind: "token", token: TOKEN } });
     const result = await instanceFor(binding).handleWebhook(request(pushPayload()));
     expect(result.response.status).toBe(202);
     expect(result.events).toHaveLength(1);
@@ -126,7 +126,7 @@ describe("github adapter", () => {
   });
 
   it("receives webhooks without auth, which only the actions and webhook registration need", async () => {
-    const binding = github({ secret: SECRET });
+    const binding = github({ secrets: [SECRET] });
     const result = await instanceFor(binding).handleWebhook(request(pushPayload()));
     expect(result.response.status).toBe(202);
     await expect(tokenSourceFor(undefined)("octo/app")).rejects.toThrow(
@@ -139,7 +139,7 @@ describe("github adapter", () => {
   });
 
   it("rejects a missing or wrong signature", async () => {
-    const binding = github({ secret: SECRET, auth: { kind: "token", token: TOKEN } });
+    const binding = github({ secrets: [SECRET], auth: { kind: "token", token: TOKEN } });
     const unsigned = request(pushPayload(), { "x-hub-signature-256": "sha256=deadbeef" });
     const result = await instanceFor(binding).handleWebhook(unsigned);
     expect(result.response.status).toBe(401);
@@ -147,7 +147,7 @@ describe("github adapter", () => {
   });
 
   it("acks unknown events without publishing", async () => {
-    const binding = github({ secret: SECRET, auth: { kind: "token", token: TOKEN } });
+    const binding = github({ secrets: [SECRET], auth: { kind: "token", token: TOKEN } });
     const result = await instanceFor(binding).handleWebhook(
       request({}, { "x-github-event": "star" }),
     );
@@ -157,7 +157,7 @@ describe("github adapter", () => {
 
   it("drops events for repos outside the allowlist", async () => {
     const binding = github({
-      secret: SECRET,
+      secrets: [SECRET],
       auth: { kind: "token", token: TOKEN },
       repos: ["other/repo"],
     });
@@ -167,7 +167,7 @@ describe("github adapter", () => {
   });
 
   it("builds pull_request targets with the issue number", async () => {
-    const binding = github({ secret: SECRET, auth: { kind: "token", token: TOKEN } });
+    const binding = github({ secrets: [SECRET], auth: { kind: "token", token: TOKEN } });
     const payload: Record<string, unknown> = {
       action: "opened",
       number: 12,
@@ -189,7 +189,7 @@ describe("github adapter", () => {
   });
 
   it("keeps what a pull request's event carries of it: its update, labels and reviews asked", async () => {
-    const binding = github({ secret: SECRET, auth: { kind: "token", token: TOKEN } });
+    const binding = github({ secrets: [SECRET], auth: { kind: "token", token: TOKEN } });
     const pull = {
       html_url: "https://github.com/octo/app/pull/12",
       title: "T",
@@ -231,7 +231,7 @@ describe("github adapter", () => {
   });
 
   it("builds issues targets from issue.number (not top-level)", async () => {
-    const binding = github({ secret: SECRET, auth: { kind: "token", token: TOKEN } });
+    const binding = github({ secrets: [SECRET], auth: { kind: "token", token: TOKEN } });
     const payload: Record<string, unknown> = {
       action: "opened",
       repository: {
@@ -255,7 +255,7 @@ describe("github adapter", () => {
   });
 
   it("accepts payloads where GitHub sends explicit nulls", async () => {
-    const binding = github({ secret: SECRET, auth: { kind: "token", token: TOKEN } });
+    const binding = github({ secrets: [SECRET], auth: { kind: "token", token: TOKEN } });
     const payload: Record<string, unknown> = {
       action: "opened",
       repository: {
@@ -285,7 +285,7 @@ describe("github adapter", () => {
   });
 
   it("accepts a push with no head commit and a running workflow", async () => {
-    const binding = github({ secret: SECRET, auth: { kind: "token", token: TOKEN } });
+    const binding = github({ secrets: [SECRET], auth: { kind: "token", token: TOKEN } });
     const push: Record<string, unknown> = {
       ref: "refs/heads/gone",
       before: "a".repeat(40),
@@ -352,7 +352,7 @@ describe("github adapter", () => {
   });
 
   it("publishes issue comments under the issue address", async () => {
-    const binding = github({ secret: SECRET, auth: { kind: "token", token: TOKEN } });
+    const binding = github({ secrets: [SECRET], auth: { kind: "token", token: TOKEN } });
     const payload: Record<string, unknown> = {
       action: "created",
       issue: {
@@ -396,7 +396,7 @@ describe("github adapter", () => {
   });
 
   it("publishes review comments and reviews under the pull address", async () => {
-    const binding = github({ secret: SECRET, auth: { kind: "token", token: TOKEN } });
+    const binding = github({ secrets: [SECRET], auth: { kind: "token", token: TOKEN } });
     const pull = {
       html_url: "https://github.com/octo/app/pull/12",
       title: "T",
@@ -455,7 +455,7 @@ describe("github adapter", () => {
   });
 
   it("publishes checks under their one pull request, else under their commit", async () => {
-    const binding = github({ secret: SECRET, auth: { kind: "token", token: TOKEN } });
+    const binding = github({ secrets: [SECRET], auth: { kind: "token", token: TOKEN } });
     const repository = { id: 1, full_name: "octo/app", html_url: "u", default_branch: "main" };
     const sha = "d".repeat(40);
     const deliver = async (event: string, body: Record<string, unknown>) => {
@@ -510,14 +510,14 @@ describe("github adapter", () => {
   });
 
   it("exposes actions bound to the instance", () => {
-    const binding = github({ secret: SECRET, auth: { kind: "token", token: TOKEN } });
+    const binding = github({ secrets: [SECRET], auth: { kind: "token", token: TOKEN } });
     expect(binding.actions["dispatchWorkflow"]).not.toBeUndefined();
     expect(binding.actions["createComment"]).not.toBeUndefined();
   });
 
   it("start() is a no-op unless registerWebhooks is set", async () => {
     const binding = github({
-      secret: SECRET,
+      secrets: [SECRET],
       auth: { kind: "token", token: TOKEN },
       repos: ["octo/app"],
     });
@@ -554,13 +554,13 @@ describe("adapter", () => {
   it("is the github definition a JSON config names by id", () => {
     expect(adapter.id).toBe("github");
     expect(adapter.events).toBe(
-      github({ secret: SECRET, auth: { kind: "token", token: TOKEN } }).events,
+      github({ secrets: [SECRET], auth: { kind: "token", token: TOKEN } }).events,
     );
   });
 
   it("keeps the secret out of the binding's options", () => {
-    const binding = github({ secret: SECRET, auth: { kind: "token", token: TOKEN } });
-    expect(binding.secret).toBe(SECRET);
+    const binding = github({ secrets: [SECRET], auth: { kind: "token", token: TOKEN } });
+    expect(binding.secrets).toEqual([{ value: SECRET, expiresAt: null }]);
     expect(binding.options).toEqual({ auth: { kind: "token", token: TOKEN } });
     expect(binding.definition).toBe(adapter);
   });
