@@ -20,7 +20,10 @@ function source(options: Readonly<Record<string, unknown>> = {}) {
 
 /** A remote target whose source posts to an embedded app that verifies it as GitHub's. */
 function remote(h: Harness, options: Readonly<Record<string, unknown>> = {}) {
-  const hooks = briefkasten({ sources: { gh: github({ secrets: [SECRET] }) }, log: () => undefined });
+  const hooks = briefkasten({
+    sources: { gh: github({ secrets: [SECRET] }) },
+    log: () => undefined,
+  });
   const seen: { event: string; repo: string; title: string }[] = [];
   hooks.on("gh:**", (event) => {
     const body = event.body;

@@ -5,7 +5,7 @@ import { BriefkastenError } from "./errors";
 import { NO_LIMITS } from "./model";
 
 const config: DesiredConfig = {
-  schema: 2,
+  schema: 3,
   tenant: "acme",
   version: 3,
   issuedAt: "2026-12-01T00:00:00Z",
@@ -27,7 +27,14 @@ const config: DesiredConfig = {
     },
   ],
   subscribers: [
-    { id: "s1", name: "ci", project: "web", tokenSha256: "b".repeat(64), filters: ["web:**"] },
+    {
+      id: "s1",
+      name: "ci",
+      project: "web",
+      tokenSha256: "b".repeat(64),
+      filters: ["web:**"],
+      delivery: { mode: "all", receipts: null },
+    },
   ],
 };
 
@@ -112,8 +119,44 @@ describe("tenantOfDesired", () => {
           filters: ["web:**"],
           tokenSha256: "b".repeat(64),
           createdAt: "2026-12-01T00:00:00Z",
+          delivery: { mode: "all", receipts: null },
         },
       },
     });
+  });
+});
+
+describe("CheckedConfig", () => {
+  it("refuses a subscriber whose policy the limits do not allow, at its field", async () => {
+    const { envelope } = await signed();
+    const one = {
+      mode: "one",
+      strategy: { kind: "random" },
+      prefetch: null,
+      receipts: null,
+    } as const;
+    const refused = ConfigEnvelope.safeParse({
+      ...envelope,
+      config: {
+        ...envelope.config,
+        limits: { ...NO_LIMITS, delivery: { ...NO_LIMITS.delivery, modes: ["all"] } },
+        subscribers: [{ ...config.subscribers[0], delivery: one }],
+      },
+    });
+    expect(refused.success).toBe(false);
+    expect(refused.error?.issues[0]?.path).toEqual([
+      "config",
+      "subscribers",
+      0,
+      "delivery",
+      "mode",
+    ]);
+    expect(refused.error?.issues[0]?.message).toBe(
+      "subscriber ci: the plan does not allow mode one",
+    );
+  });
+
+  it("gives each subscriber token its delivery policy", () => {
+    expect(tenantOfDesired(config).tokens["ci"]?.delivery).toEqual({ mode: "all", receipts: null });
   });
 });

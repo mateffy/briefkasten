@@ -11,6 +11,9 @@ describe("memoryStores", () => {
     const { events } = memoryStores({ capacity: 2 });
     await events.append(storedEvent({ id: "a" }));
     await events.recordDelivery("acme", "a", {
+      id: null,
+      instance: null,
+      durationMs: null,
       subscriber: "s",
       attempt: 1,
       at: "",

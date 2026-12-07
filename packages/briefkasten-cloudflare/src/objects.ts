@@ -23,9 +23,12 @@ export class TenantObject {
     return this.host.fetch(request);
   }
 
-  /** The runtime answers `ping` itself; anything else a subscriber sends is ignored. */
-  webSocketMessage(): void {
-    // Deliberately nothing.
+  /**
+   * The runtime answers `ping` itself without waking the object; a subscriber's receipts and
+   * extends wake it and go to the dispatcher. Anything else is ignored.
+   */
+  webSocketMessage(socket: HibernatingSocket, message: string | ArrayBuffer): Promise<void> {
+    return this.host.message(socket, message);
   }
 
   webSocketClose(socket: HibernatingSocket): void {

@@ -155,7 +155,7 @@ const HTTP_ACCEPTED = 202;
 const HTTP_UNAUTHORIZED = 401;
 
 /** A JSON value whose strings are templates: an answer's body. */
-export const JsonTemplate: z.ZodType<unknown> = z.json();
+export const JsonTemplate: z.ZodType = z.json();
 
 /** A request that is a handshake, answered by the gateway and never an event. */
 export const Challenge = z.strictObject({
@@ -194,10 +194,16 @@ export const GenericSpec = z.strictObject({
   accepts: z
     .strictObject({
       /** How the body is read: JSON, a form, or any text (`{ text }`) when nothing else fits. */
-      contentTypes: z.array(z.enum(["json", "form", "text"])).min(1).default(["json"]),
+      contentTypes: z
+        .array(z.enum(["json", "form", "text"]))
+        .min(1)
+        .default(["json"]),
       /** A form field that holds JSON (Slack interactivity: `payload`). */
       formJsonField: z.string().min(1).optional(),
-      methods: z.array(z.enum(["POST", "PUT", "GET"])).min(1).default(["POST"]),
+      methods: z
+        .array(z.enum(["POST", "PUT", "GET"]))
+        .min(1)
+        .default(["POST"]),
     })
     .default({ contentTypes: ["json"], methods: ["POST"] }),
   /** Values that must be present, else the delivery is refused (400) with `error`. */
@@ -267,7 +273,11 @@ export const GenericSpec = z.strictObject({
           contentType: z.string().default("application/json"),
           body: JsonTemplate.default({ accepted: true }),
         })
-        .default({ status: HTTP_ACCEPTED, contentType: "application/json", body: { accepted: true } }),
+        .default({
+          status: HTTP_ACCEPTED,
+          contentType: "application/json",
+          body: { accepted: true },
+        }),
       /** A delivery with nothing to publish (filtered): `{ ...fields, ignored: <why> }`. */
       ignored: z
         .strictObject({
@@ -279,7 +289,11 @@ export const GenericSpec = z.strictObject({
       rejectedStatus: z.number().int().default(HTTP_UNAUTHORIZED),
     })
     .default({
-      accepted: { status: HTTP_ACCEPTED, contentType: "application/json", body: { accepted: true } },
+      accepted: {
+        status: HTTP_ACCEPTED,
+        contentType: "application/json",
+        body: { accepted: true },
+      },
       ignored: { status: HTTP_ACCEPTED, fields: {} },
       rejectedStatus: HTTP_UNAUTHORIZED,
     }),

@@ -28,7 +28,28 @@ const KINDS_WITH_ARG = [
   "firstKey",
   "input",
 ] as const;
-const KINDS_WITHOUT_ARG = ["method", "url", "body", "rest", "timestamp"] as const;
+const KINDS_WITHOUT_ARG = [
+  "method",
+  "url",
+  "body",
+  "rest",
+  "timestamp",
+  "project",
+  "adapter",
+  "source",
+  "target",
+  "event",
+] as const;
+
+/**
+ * What a template reads: a provider's `request` (the engine's templates), or an accepted `event`
+ * (a sticky delivery key): `{project}`, `{adapter}`, `{source}`, `{target}`, `{event}`, and
+ * `{json:path}` over the event's body. One grammar; each scope refuses the other's lookups.
+ */
+export type TemplateScope = "request" | "event";
+
+const EVENT_FIELDS = ["project", "adapter", "source", "target", "event"] as const;
+const EVENT_KINDS: ReadonlySet<string> = new Set([...EVENT_FIELDS, "json"]);
 
 type KindWithArg = (typeof KINDS_WITH_ARG)[number];
 type KindWithoutArg = (typeof KINDS_WITHOUT_ARG)[number];
@@ -162,14 +183,40 @@ class Parser {
 
 const PARSED = new Map<string, readonly Node[]>();
 
-/** A template's parts; a template that does not parse throws a {@link TemplateError}. */
-export function parseTemplate(template: string): readonly Node[] {
-  const known = PARSED.get(template);
+/** Refuses a lookup (or an hmac) the scope has not. */
+function checkScope(template: string, nodes: readonly Node[], scope: TemplateScope): void {
+  for (const node of nodes) {
+    if (node.kind === "optional") {
+      checkScope(template, node.parts, scope);
+    } else if (node.kind === "hmac") {
+      if (scope === "event") {
+        throw new TemplateError(template, "an event template has no {hmac:…}");
+      }
+      checkScope(template, node.parts, scope);
+    } else if (node.kind === "value") {
+      for (const lookup of node.alternatives) {
+        if (EVENT_KINDS.has(lookup.kind) !== (scope === "event") && lookup.kind !== "json") {
+          const which = scope === "event" ? "an event" : "a request";
+          throw new TemplateError(template, `${which} template has no {${lookup.kind}}`);
+        }
+      }
+    }
+  }
+}
+
+/**
+ * A template's parts in a scope (a request's, by default); a template that does not parse, or
+ * reads what the scope has not, throws a {@link TemplateError}.
+ */
+export function parseTemplate(template: string, scope: TemplateScope = "request"): readonly Node[] {
+  const key = `${scope}\u0000${template}`;
+  const known = PARSED.get(key);
   if (known !== undefined) {
     return known;
   }
   const parsed = new Parser(template).parse();
-  PARSED.set(template, parsed);
+  checkScope(template, parsed, scope);
+  PARSED.set(key, parsed);
   return parsed;
 }
 
@@ -208,7 +255,19 @@ export function atPath(value: unknown, path: string): unknown {
   return current;
 }
 
-/** What a template is evaluated against. */
+/** What an event template is evaluated against: an accepted event. */
+export interface EventScope {
+  readonly event: {
+    readonly project: string;
+    readonly adapter: string;
+    readonly source: string;
+    readonly target: string;
+    readonly event: string;
+    readonly body: unknown;
+  };
+}
+
+/** What a request template is evaluated against. */
 export interface Scope {
   readonly method: string;
   readonly url: string;
@@ -228,20 +287,38 @@ export interface Scope {
   readonly hmac: ((message: Uint8Array) => Promise<string>) | undefined;
 }
 
+/** A value as text: a string as it is, anything else as its JSON. */
+export function jsonText(value: unknown): string {
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
 /** A value as text; absent, null and empty are missing. */
-function textOf(value: unknown): string | undefined {
+export function textOf(value: unknown): string | undefined {
   if (value === undefined || value === null || value === "") {
     return undefined;
   }
-  return typeof value === "string" ? value : JSON.stringify(value);
+  return jsonText(value);
 }
 
 function present(value: unknown): boolean {
   return textOf(value) !== undefined;
 }
 
+/** The raw value of one lookup over an event: its body, or one of its fields (all parseTemplate lets through). */
+function readEvent(lookup: Lookup, { event }: EventScope): unknown {
+  if (lookup.kind === "json") {
+    return atPath(event.body, lookup.arg);
+  }
+  return new Map<string, unknown>(EVENT_FIELDS.map((field) => [field, event[field]])).get(
+    lookup.kind,
+  );
+}
+
 /** The raw value of one lookup. */
-function read(lookup: Lookup, scope: Scope): unknown {
+function read(lookup: Lookup, scope: Scope | EventScope): unknown {
+  if ("event" in scope) {
+    return readEvent(lookup, scope);
+  }
   switch (lookup.kind) {
     case "header":
       return scope.headers.get(lookup.arg) ?? undefined;
@@ -268,11 +345,12 @@ function read(lookup: Lookup, scope: Scope): unknown {
     case "rest":
       return scope.rest.replace(/^\/+|\/+$/g, "");
   }
+  // `timestamp`, the one left that a request template may read.
   return scope.timestamp === undefined ? undefined : new Date(scope.timestamp).toISOString();
 }
 
 /** The first present value of a placeholder's alternatives. */
-function valueOf(alternatives: readonly Lookup[], scope: Scope): unknown {
+function valueOf(alternatives: readonly Lookup[], scope: Scope | EventScope): unknown {
   for (const lookup of alternatives) {
     const value = read(lookup, scope);
     if (present(value)) {
@@ -284,20 +362,29 @@ function valueOf(alternatives: readonly Lookup[], scope: Scope): unknown {
 
 type Chunk = string | Uint8Array;
 
-async function chunksOf(parts: readonly Node[], scope: Scope): Promise<Chunk[] | undefined> {
+async function chunksOf(
+  parts: readonly Node[],
+  scope: Scope | EventScope,
+  /** The source's HMAC: only a request has one (parseTemplate refuses an hmac over an event). */
+  hmac: Scope["hmac"],
+): Promise<Chunk[] | undefined> {
   const chunks: Chunk[] = [];
   for (const part of parts) {
     if (part.kind === "text") {
       chunks.push(part.text);
     } else if (part.kind === "optional") {
-      chunks.push(...((await chunksOf(part.parts, scope)) ?? []));
+      chunks.push(...((await chunksOf(part.parts, scope, hmac)) ?? []));
     } else if (part.kind === "hmac") {
-      const inner = await chunksOf(part.parts, scope);
-      if (inner === undefined || scope.hmac === undefined) {
+      const inner = await chunksOf(part.parts, scope, hmac);
+      if (inner === undefined || hmac === undefined) {
         return undefined;
       }
-      chunks.push(await scope.hmac(joinBytes(inner)));
-    } else if (part.alternatives.length === 1 && part.alternatives[0]?.kind === "body") {
+      chunks.push(await hmac(joinBytes(inner)));
+    } else if (
+      !("event" in scope) &&
+      part.alternatives.length === 1 &&
+      part.alternatives[0]?.kind === "body"
+    ) {
       // The body is signed byte for byte, not as decoded text.
       chunks.push(scope.body);
     } else {
@@ -324,14 +411,20 @@ function joinBytes(chunks: readonly Chunk[]): Uint8Array {
 }
 
 /** The template as text, or undefined when a value outside an optional part is missing. */
-export async function render(template: string, scope: Scope): Promise<string | undefined> {
-  const chunks = await chunksOf(parseTemplate(template), scope);
+export async function render(
+  template: string,
+  scope: Scope | EventScope,
+): Promise<string | undefined> {
+  const chunks =
+    "event" in scope
+      ? await chunksOf(parseTemplate(template, "event"), scope, undefined)
+      : await chunksOf(parseTemplate(template), scope, scope.hmac);
   return chunks === undefined ? undefined : new TextDecoder().decode(joinBytes(chunks));
 }
 
 /** The template as bytes (the body byte for byte), or undefined when a value is missing. */
 export async function renderBytes(template: string, scope: Scope): Promise<Uint8Array | undefined> {
-  const chunks = await chunksOf(parseTemplate(template), scope);
+  const chunks = await chunksOf(parseTemplate(template), scope, scope.hmac);
   return chunks === undefined ? undefined : joinBytes(chunks);
 }
 
@@ -345,7 +438,7 @@ export async function valueOfTemplate(template: string, scope: Scope): Promise<u
     const value = valueOf(only.alternatives, scope);
     return present(value) ? value : undefined;
   }
-  return render(template, scope);
+  return await render(template, scope);
 }
 
 /** A JSON value with every string rendered as a template; a missing one becomes "". */

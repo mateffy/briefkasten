@@ -1,7 +1,15 @@
 import type { EventStore, StoredEvent, StreamItem } from "briefkasten";
 import { describe, expect, it } from "vitest";
 import { memoryStores } from "./memory";
-import { Fanout, openSession, streamEvent, type SessionDeps } from "./stream";
+import type { DeliveryDriver, Output } from "./delivery/driver";
+import {
+  Fanout,
+  openDispatchedSession,
+  openSession,
+  streamEvent,
+  type Listener,
+  type SessionDeps,
+} from "./stream";
 
 function stored(id: string, more: Partial<StoredEvent> = {}): StoredEvent {
   return {
@@ -76,6 +84,7 @@ describe("Fanout", () => {
     const fanout = new Fanout();
     const got: string[] = [];
     let ended = 0;
+    let resets = 0;
     const listener = (tenant: string, subscriber?: string) => ({
       tenant,
       ...(subscriber === undefined ? {} : { subscriber }),
@@ -84,6 +93,9 @@ describe("Fanout", () => {
         got.push(`${tenant}/${subscriber ?? "-"}:${entry.event.id}:${String(entry.redelivery)}`),
       end: () => {
         ended += 1;
+      },
+      reset: () => {
+        resets += 1;
       },
     });
     fanout.add(listener("t", "a"));
@@ -94,6 +106,9 @@ describe("Fanout", () => {
     expect(fanout.publish(stored("e3", { target: "skip" }))).toBe(0);
     remove();
     expect(fanout.size()).toBe(2);
+    fanout.reset("t", "a");
+    fanout.reset("u", "a");
+    expect(resets).toBe(1);
     fanout.closeTenant("t", "deleted");
     expect(ended).toBe(1);
     expect(got).toEqual(["t/a:e1:false", "t/-:e1:false", "t/a:e2:true"]);
@@ -113,11 +128,11 @@ describe("a session", () => {
     d.fanout.publish(stored("a3"));
     d.fanout.publish(stored("a4"));
     const items = await reading;
-    expect(items.map((item) => (item.kind === "event" ? item.event.id : item.since))).toEqual([
-      "a2",
-      "a3",
-      "a4",
-    ]);
+    expect(
+      items.map((item) =>
+        item.kind === "event" ? item.event.id : item.kind === "gap" ? item.since : item.kind,
+      ),
+    ).toEqual(["a2", "a3", "a4"]);
     session.close();
     expect(d.fanout.size()).toBe(0);
   });
@@ -207,5 +222,115 @@ describe("a session", () => {
     closed.close();
     expect(await take(closed.items, 1)).toEqual([]);
     expect(closed.ended()).toBeUndefined();
+  });
+});
+
+/** A fanout that keeps the listeners it was given, to call them as the gateway would. */
+class Spy extends Fanout {
+  readonly added: Listener[] = [];
+
+  override add(listener: Listener): () => void {
+    this.added.push(listener);
+    return super.add(listener);
+  }
+}
+
+/** A driver that answers nothing and remembers the session's output and what it was offered. */
+function fakeDriver(): DeliveryDriver & { output?: Output; offered: string[]; received: number } {
+  const fake: DeliveryDriver & { output?: Output; offered: string[]; received: number } = {
+    offered: [],
+    received: 0,
+    connect: (_request, output) => {
+      fake.output = output;
+      return Promise.resolve();
+    },
+    disconnect: () => Promise.resolve(),
+    offer: () => Promise.resolve(0),
+    offerTo: (_connection, event) => {
+      fake.offered.push(event.id);
+      return Promise.resolve();
+    },
+    receive: () => {
+      fake.received += 1;
+      return Promise.resolve();
+    },
+    tick: () => Promise.resolve(),
+    restore: () => Promise.resolve(),
+    replay: () => Promise.resolve(0),
+    drop: () => Promise.resolve(0),
+    reconcile: () => Promise.resolve(),
+    expire: () => Promise.resolve(),
+    inUse: () => Promise.resolve(new Set()),
+    instances: () => [],
+  };
+  return fake;
+}
+
+const DISPATCHED = {
+  tenant: "t",
+  subscriber: "workers",
+  connection: "c1",
+  instance: "a",
+  prefetch: null,
+  wants: (event: { readonly target: string | null }) => event.target !== "skip",
+  catchUp: true,
+} as const;
+
+describe("a dispatched session", () => {
+  it("catches up page by page through the driver, past what it does not want", async () => {
+    const store = memoryStores().events;
+    await store.append(stored("a000"));
+    for (let index = 1; index <= 201; index += 1) {
+      await store.append(
+        stored(`a${String(index).padStart(3, "0")}`, { target: index === 5 ? "skip" : "a" }),
+      );
+    }
+    const driver = fakeDriver();
+    const session = openDispatchedSession(
+      { store, fanout: new Fanout(), driver },
+      { ...DISPATCHED, since: "a000" },
+    );
+    const iterator = session.items[Symbol.asyncIterator]();
+    const waiting = iterator.next();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(driver.offered).toHaveLength(200);
+    driver.output?.push({ kind: "gap", since: "x" });
+    expect((await waiting).value).toEqual({ kind: "gap", since: "x" });
+    await session.receive("not json");
+    await session.receive(JSON.stringify({ type: "extend", deliveries: [{ delivery: "dl_1" }] }));
+    expect(driver.received).toBe(1);
+    session.close();
+    expect((await iterator.next()).done).toBe(true);
+  });
+
+  it("reads no catch-up once closed, and ignores what the fanout pushes it", async () => {
+    const fanout = new Spy();
+    const driver = fakeDriver();
+    const session = openDispatchedSession(
+      { store: memoryStores().events, fanout, driver },
+      { ...DISPATCHED, since: "a000" },
+    );
+    const [listener] = fanout.added;
+    expect(listener?.wants(stored("e1"))).toBe(false);
+    listener?.push({ event: stored("e1"), redelivery: false });
+    session.close();
+    session.close();
+    expect(await take(session.items, 1)).toEqual([]);
+    expect(driver.offered).toEqual([]);
+  });
+});
+
+describe("a plain session's listener", () => {
+  it("closes on a reset, and takes no client messages", async () => {
+    const d = deps();
+    const fanout = new Spy();
+    const session = openSession(
+      { ...d, fanout },
+      { tenant: "t", subscriber: "s", allowed: () => true, filters: [] },
+    );
+    await session.receive("anything");
+    fanout.added[0]?.reset();
+    expect(await take(session.items, 1)).toEqual([]);
+    expect(session.ended()).toBeUndefined();
   });
 });

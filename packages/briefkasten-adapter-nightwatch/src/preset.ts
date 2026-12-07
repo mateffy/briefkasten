@@ -24,8 +24,7 @@ export const nightwatchPreset = definePreset({
   id: "nightwatch",
   name: "Nightwatch",
   category: "monitoring",
-  description:
-    "Exceptions and issues from Laravel Nightwatch.",
+  description: "Exceptions and issues from Laravel Nightwatch.",
   verification:
     "Nightwatch signs each delivery with HMAC-SHA256 of the body (`Nightwatch-Signature`), keyed with the secret Nightwatch shows you; the body's `timestamp` must be within five minutes.",
   docs: "https://nightwatch.laravel.com/docs/webhooks.md",
@@ -67,7 +66,11 @@ export const nightwatchPreset = definePreset({
   checks: {
     delivery: deliverySchema,
     payloads: [
-      { match: "issue.*", label: "issue", schema: z.object({ payload: issuePayloadSchema }).passthrough() },
+      {
+        match: "issue.*",
+        label: "issue",
+        schema: z.object({ payload: issuePayloadSchema }).passthrough(),
+      },
     ],
   },
   targetDescription: "a Nightwatch issue: <application id>.<ref>",

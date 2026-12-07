@@ -12,7 +12,11 @@ describe("the spec", () => {
         { from: { header: "x-briefkasten-secret" }, prefix: "" },
       ],
     });
-    expect(spec.event).toEqual({ template: "{header:x-briefkasten-event}", default: "hook", rename: {} });
+    expect(spec.event).toEqual({
+      template: "{header:x-briefkasten-event}",
+      default: "hook",
+      rename: {},
+    });
     expect(spec.target.template).toBe("{header:x-briefkasten-target|query:target|rest}");
     expect(spec.respond.accepted).toEqual({
       status: 202,
@@ -23,7 +27,9 @@ describe("the spec", () => {
   });
 
   it("fills a scheme's defaults, and refuses what is not a spec", () => {
-    expect(Verify.parse({ scheme: "hmac", signature: { from: { header: "x-sig" } } })).toMatchObject({
+    expect(
+      Verify.parse({ scheme: "hmac", signature: { from: { header: "x-sig" } } }),
+    ).toMatchObject({
       algorithm: "sha256",
       encoding: "hex",
       key: "utf8",

@@ -345,10 +345,11 @@ describe("the stream", () => {
     });
     const items = await reading;
     controller.abort();
-    expect(items.map((item) => (item.kind === "event" ? item.event.target : item.since))).toEqual([
-      "two",
-      "three",
-    ]);
+    expect(
+      items.map((item) =>
+        item.kind === "event" ? item.event.target : item.kind === "gap" ? item.since : item.kind,
+      ),
+    ).toEqual(["two", "three"]);
     expect(items[0]).toMatchObject({
       kind: "event",
       event: { tenant: "default", project: "web", adapter: "echo", source: "hook", test: false },
@@ -456,7 +457,11 @@ describe("the gateway's life", () => {
             web: {
               sources: {
                 hook: { adapter: "echo", options: {}, secrets: [{ value: "a", expiresAt: null }] },
-                broken: { adapter: "echo", options: {}, secrets: [{ value: "b", expiresAt: null }] },
+                broken: {
+                  adapter: "echo",
+                  options: {},
+                  secrets: [{ value: "b", expiresAt: null }],
+                },
               },
               routes: [],
             },
@@ -499,7 +504,7 @@ describe("the gateway's life", () => {
   it("prunes each tenant's events past its retention, now and every ten minutes, and logs a failure", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const settings = await settingsFor({ mode: "personal" });
-    const { events, kv } = memoryStores();
+    const { events, kv, delivery: deliveryStore } = memoryStores();
     const pruned: number[] = [];
     let fail = false;
     const store: EventStore = {
@@ -514,6 +519,7 @@ describe("the gateway's life", () => {
       config: memoryConfig(settings, [tenant("default")]),
       store,
       kv,
+      delivery: deliveryStore,
       adapters: adapterRegistry([echoAdapter()]),
       runtime: { now: () => 10 * 86_400_000, random: (size) => new Uint8Array(size) },
       log: (line) => logs.push(line),
@@ -531,8 +537,14 @@ describe("the gateway's life", () => {
   it("loads the config again on reload, and runs on the platform's clock and randomness by default", async () => {
     const settings = await settingsFor({ mode: "personal" });
     const config = memoryConfig(settings, [tenant("default")]);
-    const { events, kv } = memoryStores();
-    const gateway = await createGateway({ config, store: events, kv, adapters: adapterRegistry([]) });
+    const { events, kv, delivery: deliveryStore } = memoryStores();
+    const gateway = await createGateway({
+      config,
+      store: events,
+      kv,
+      delivery: deliveryStore,
+      adapters: adapterRegistry([]),
+    });
     expect(gateway.hooks()).toEqual([]);
     await config.apply("default", { kind: "project.create", project: "web" });
     await config.apply("default", {

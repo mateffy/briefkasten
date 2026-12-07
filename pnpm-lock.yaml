@@ -39,6 +39,9 @@ importers:
         specifier: ^4.4.3
         version: 4.6.7
     devDependencies:
+      '@briefkasten/testing':
+        specifier: workspace:*
+        version: link:../briefkasten-testing
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.7
@@ -61,6 +64,9 @@ importers:
         specifier: ^4.4.3
         version: 4.6.7
     devDependencies:
+      '@briefkasten/testing':
+        specifier: workspace:*
+        version: link:../briefkasten-testing
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.7
@@ -83,6 +89,9 @@ importers:
         specifier: ^4.4.3
         version: 4.6.7
     devDependencies:
+      '@briefkasten/testing':
+        specifier: workspace:*
+        version: link:../briefkasten-testing
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.7
@@ -105,6 +114,9 @@ importers:
         specifier: ^4.4.3
         version: 4.6.7
     devDependencies:
+      '@briefkasten/testing':
+        specifier: workspace:*
+        version: link:../briefkasten-testing
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.7
@@ -127,6 +139,9 @@ importers:
         specifier: ^4.4.3
         version: 4.6.7
     devDependencies:
+      '@briefkasten/testing':
+        specifier: workspace:*
+        version: link:../briefkasten-testing
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.7
@@ -149,6 +164,9 @@ importers:
         specifier: ^4.4.3
         version: 4.6.7
     devDependencies:
+      '@briefkasten/testing':
+        specifier: workspace:*
+        version: link:../briefkasten-testing
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.7
@@ -171,6 +189,9 @@ importers:
         specifier: ^4.4.3
         version: 4.6.7
     devDependencies:
+      '@briefkasten/testing':
+        specifier: workspace:*
+        version: link:../briefkasten-testing
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.7
@@ -205,6 +226,9 @@ importers:
       '@briefkasten/adapter-github':
         specifier: workspace:*
         version: link:../briefkasten-adapter-github
+      '@briefkasten/testing':
+        specifier: workspace:*
+        version: link:../briefkasten-testing
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.7
@@ -236,6 +260,9 @@ importers:
       '@briefkasten/adapter-github':
         specifier: workspace:*
         version: link:../briefkasten-adapter-github
+      '@briefkasten/testing':
+        specifier: workspace:*
+        version: link:../briefkasten-testing
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.7
@@ -282,6 +309,9 @@ importers:
         specifier: ^4.4.3
         version: 4.6.7
     devDependencies:
+      '@briefkasten/testing':
+        specifier: workspace:*
+        version: link:../briefkasten-testing
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.7
@@ -313,12 +343,27 @@ importers:
       '@briefkasten/adapter-github':
         specifier: workspace:*
         version: link:../briefkasten-adapter-github
+      '@briefkasten/testing':
+        specifier: workspace:*
+        version: link:../briefkasten-testing
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.7
       tsdown:
         specifier: ^0.22.3
         version: 0.22.14(typescript@5.9.3)
+      typescript:
+        specifier: ^5.8.0
+        version: 5.9.3
+      vitest:
+        specifier: ^4.0.0
+        version: 4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.11)(vite@8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0))
+
+  packages/briefkasten-testing:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.7
       typescript:
         specifier: ^5.8.0
         version: 5.9.3
@@ -1945,8 +1990,8 @@ packages:
   tinybench@2.9.0:
     resolution: {integrity: sha512-0+DUvqWMValLmha6lr4kD8iAMK1HzV0/aKnCtWb9v9641TnP/MFb7Pc2bxoxQjTXAErryXVgUOfv2YqNllqGeg==}
 
-  tinyexec@1.4.0:
-    resolution: {integrity: sha512-PV6lIcJQh57aFeJDwx16JNHmgFRh5xguzallrDW1qe8nAghYgr5MKz2K5k7wEyV/ygZhdnIAP8+HZSarHPBCsg==}
+  tinyexec@1.5.0:
+    resolution: {integrity: sha512-3ceVRkbEofk74zXCqiwhSlbxt62E8qveDnmC7Fn1d9FZ1cIgk1/fcZWzq+vBpWg+GRpQ8jbzDCFS/ZasEbkp6w==}
     engines: {node: '>=18'}
 
   tinyglobby@0.2.17:
@@ -1957,8 +2002,8 @@ packages:
     resolution: {integrity: sha512-Pugqs6M0m7Lv1I7FtxN4aoyToKg1C4tu+/381vH35y8oENM/Ai7f7C4StcoK4/+BSw9ebcS8jRiVrORFKCALLw==}
     engines: {node: ^20.0.0 || >=22.0.0}
 
-  tinyrainbow@3.2.0:
-    resolution: {integrity: sha512-LgO3D9yZJjApUiuUfl9iFAwrtaX4+lok3wJIqttGoKCHlWUqHqbQpnxCf82L8FjgKsh4iGo78hqJwgL8F6To2A==}
+  tinyrainbow@3.2.1:
+    resolution: {integrity: sha512-r3yUlyWK2Y942xGPwo7OOb0Qsb6/XtFfcyZxbCbvHjhg5BsyjbWwaWIrubnOprzT22aJQo5JgC4ChRlg6AscgA==}
     engines: {node: '>=14.0.0'}
 
   tr46@0.0.3:
@@ -2762,7 +2807,7 @@ snapshots:
       magicast: 0.5.5
       obug: 2.2.1
       std-env: 4.3.0
-      tinyrainbow: 3.2.0
+      tinyrainbow: 3.2.1
       vitest: 4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.11)(vite@8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0))
 
   '@vitest/expect@4.1.12':
@@ -2772,7 +2817,7 @@ snapshots:
       '@vitest/spy': 4.1.12
       '@vitest/utils': 4.1.12
       chai: 6.3.0
-      tinyrainbow: 3.2.0
+      tinyrainbow: 3.2.1
 
   '@vitest/mocker@4.1.12(vite@8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0))':
     dependencies:
@@ -2784,11 +2829,11 @@ snapshots:
 
   '@vitest/pretty-format@4.1.11':
     dependencies:
-      tinyrainbow: 3.2.0
+      tinyrainbow: 3.2.1
 
   '@vitest/pretty-format@4.1.12':
     dependencies:
-      tinyrainbow: 3.2.0
+      tinyrainbow: 3.2.1
 
   '@vitest/runner@4.1.12':
     dependencies:
@@ -2808,13 +2853,13 @@ snapshots:
     dependencies:
       '@vitest/pretty-format': 4.1.11
       convert-source-map: 2.0.0
-      tinyrainbow: 3.2.0
+      tinyrainbow: 3.2.1
 
   '@vitest/utils@4.1.12':
     dependencies:
       '@vitest/pretty-format': 4.1.12
       convert-source-map: 2.0.0
-      tinyrainbow: 3.2.0
+      tinyrainbow: 3.2.1
 
   '@yuku-codegen/binding-android-arm64@0.8.7':
     optional: true
@@ -3390,7 +3435,7 @@ snapshots:
 
   tinybench@2.9.0: {}
 
-  tinyexec@1.4.0: {}
+  tinyexec@1.5.0: {}
 
   tinyglobby@0.2.17:
     dependencies:
@@ -3399,7 +3444,7 @@ snapshots:
 
   tinypool@2.1.0: {}
 
-  tinyrainbow@3.2.0: {}
+  tinyrainbow@3.2.1: {}
 
   tr46@0.0.3: {}
 
@@ -3417,7 +3462,7 @@ snapshots:
       picomatch: 4.0.7
       rolldown: 1.2.19
       rolldown-plugin-dts: 0.27.14(rolldown@1.2.19)(typescript@5.9.3)
-      tinyexec: 1.4.0
+      tinyexec: 1.5.0
       tinyglobby: 0.2.17
       tree-kill: 1.2.2
       unconfig-core: 7.5.0
@@ -3483,9 +3528,9 @@ snapshots:
       picomatch: 4.0.7
       std-env: 4.3.0
       tinybench: 2.9.0
-      tinyexec: 1.4.0
+      tinyexec: 1.5.0
       tinyglobby: 0.2.17
-      tinyrainbow: 3.2.0
+      tinyrainbow: 3.2.1
       vite: 8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)
       why-is-node-running: 2.3.0
     optionalDependencies:

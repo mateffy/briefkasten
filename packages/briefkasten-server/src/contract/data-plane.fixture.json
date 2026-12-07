@@ -31,7 +31,7 @@
         "tenant": null,
         "body": {
           "config": {
-            "schema": 2,
+            "schema": 3,
             "tenant": "t_hyc93ahxacw4",
             "version": 7,
             "issuedAt": "2026-12-03T09:00:00.000Z",
@@ -43,7 +43,16 @@
               "subscribers": 10,
               "retentionDays": 3,
               "ratePerSourcePerMinute": 600,
-              "overLimit": "refuse"
+              "overLimit": "refuse",
+              "delivery": {
+                "modes": [
+                  "all",
+                  "one"
+                ],
+                "receipts": true,
+                "maxInstances": 10,
+                "maxInFlight": 100
+              }
             },
             "projects": [
               {
@@ -67,7 +76,8 @@
                       "source": "ci"
                     },
                     "to": [
-                      "my-server"
+                      "my-server",
+                      "workers"
                     ]
                   }
                 ]
@@ -79,14 +89,43 @@
                 "name": "my-server",
                 "project": "acme-shop",
                 "tokenSha256": "02c523d192c9c5b21bf1dbabcb69045edee1756284781952400f9ef24ea15a4d",
-                "filters": []
+                "filters": [],
+                "delivery": {
+                  "mode": "all",
+                  "receipts": null
+                }
+              },
+              {
+                "id": "sub_w0rk3rs0000000000",
+                "name": "workers",
+                "project": null,
+                "tokenSha256": "b28c1aacf82ae8e5970060e09878e97aa6ee95586d32070832e2b49b0c0f6fc9",
+                "filters": [],
+                "delivery": {
+                  "mode": "one",
+                  "strategy": {
+                    "kind": "sticky",
+                    "key": "{target}"
+                  },
+                  "prefetch": 10,
+                  "receipts": {
+                    "timeoutSeconds": 60,
+                    "attempts": 5,
+                    "backoff": {
+                      "kind": "exponential",
+                      "initialSeconds": 10,
+                      "maxSeconds": 900
+                    },
+                    "errors": true
+                  }
+                }
               }
             ]
           },
           "signature": {
             "alg": "Ed25519",
             "keyId": "k1",
-            "value": "U2EsXXLGFkn-g4mjeDPuTlyUjFhAv7kFezFH767HMpjMsbpqFOINs4stkkufWUCyD_la-67y57EQbD0uzhwjDw"
+            "value": "LEXdNjCytKawf9QrZveME5Cn_jW8YzaM6JT4QmrR3SXXlxi9PBFx9Yt9rajK-GZg0US0Mw_68RaeMFmlg-yzBQ"
           }
         }
       },
@@ -105,7 +144,7 @@
         "tenant": null,
         "body": {
           "config": {
-            "schema": 2,
+            "schema": 3,
             "tenant": "t_hyc93ahxacw4",
             "version": 6,
             "issuedAt": "2026-12-03T09:00:00.000Z",
@@ -117,7 +156,16 @@
               "subscribers": 10,
               "retentionDays": 3,
               "ratePerSourcePerMinute": 600,
-              "overLimit": "refuse"
+              "overLimit": "refuse",
+              "delivery": {
+                "modes": [
+                  "all",
+                  "one"
+                ],
+                "receipts": true,
+                "maxInstances": 10,
+                "maxInFlight": 100
+              }
             },
             "projects": [
               {
@@ -141,7 +189,8 @@
                       "source": "ci"
                     },
                     "to": [
-                      "my-server"
+                      "my-server",
+                      "workers"
                     ]
                   }
                 ]
@@ -153,14 +202,43 @@
                 "name": "my-server",
                 "project": "acme-shop",
                 "tokenSha256": "02c523d192c9c5b21bf1dbabcb69045edee1756284781952400f9ef24ea15a4d",
-                "filters": []
+                "filters": [],
+                "delivery": {
+                  "mode": "all",
+                  "receipts": null
+                }
+              },
+              {
+                "id": "sub_w0rk3rs0000000000",
+                "name": "workers",
+                "project": null,
+                "tokenSha256": "b28c1aacf82ae8e5970060e09878e97aa6ee95586d32070832e2b49b0c0f6fc9",
+                "filters": [],
+                "delivery": {
+                  "mode": "one",
+                  "strategy": {
+                    "kind": "sticky",
+                    "key": "{target}"
+                  },
+                  "prefetch": 10,
+                  "receipts": {
+                    "timeoutSeconds": 60,
+                    "attempts": 5,
+                    "backoff": {
+                      "kind": "exponential",
+                      "initialSeconds": 10,
+                      "maxSeconds": 900
+                    },
+                    "errors": true
+                  }
+                }
               }
             ]
           },
           "signature": {
             "alg": "Ed25519",
             "keyId": "k1",
-            "value": "sYm3NkptB1Lxsohcu2VgEO7XGTduCosFQ2FWq7Zf4qDUk96BQGvjZj-qALopvVq3q9ge_FJWBGoUJ1QTj-QqDA"
+            "value": "7VHKQywnOY3QB8iS_6qunV6q4BxXKwXUl_egNZTRt9R9K6YjgiNt3HHNRQB7eMD_NqAnB1-LCJGK3rfi-68rAQ"
           }
         }
       },
@@ -179,7 +257,7 @@
         "tenant": null,
         "body": {
           "config": {
-            "schema": 2,
+            "schema": 3,
             "tenant": "t_hyc93ahxacw4",
             "version": 9,
             "issuedAt": "2026-12-03T09:00:00.000Z",
@@ -191,7 +269,16 @@
               "subscribers": 10,
               "retentionDays": 3,
               "ratePerSourcePerMinute": 600,
-              "overLimit": "refuse"
+              "overLimit": "refuse",
+              "delivery": {
+                "modes": [
+                  "all",
+                  "one"
+                ],
+                "receipts": true,
+                "maxInstances": 10,
+                "maxInFlight": 100
+              }
             },
             "projects": [
               {
@@ -215,7 +302,8 @@
                       "source": "ci"
                     },
                     "to": [
-                      "my-server"
+                      "my-server",
+                      "workers"
                     ]
                   }
                 ]
@@ -227,14 +315,43 @@
                 "name": "my-server",
                 "project": "acme-shop",
                 "tokenSha256": "02c523d192c9c5b21bf1dbabcb69045edee1756284781952400f9ef24ea15a4d",
-                "filters": []
+                "filters": [],
+                "delivery": {
+                  "mode": "all",
+                  "receipts": null
+                }
+              },
+              {
+                "id": "sub_w0rk3rs0000000000",
+                "name": "workers",
+                "project": null,
+                "tokenSha256": "b28c1aacf82ae8e5970060e09878e97aa6ee95586d32070832e2b49b0c0f6fc9",
+                "filters": [],
+                "delivery": {
+                  "mode": "one",
+                  "strategy": {
+                    "kind": "sticky",
+                    "key": "{target}"
+                  },
+                  "prefetch": 10,
+                  "receipts": {
+                    "timeoutSeconds": 60,
+                    "attempts": 5,
+                    "backoff": {
+                      "kind": "exponential",
+                      "initialSeconds": 10,
+                      "maxSeconds": 900
+                    },
+                    "errors": true
+                  }
+                }
               }
             ]
           },
           "signature": {
             "alg": "Ed25519",
             "keyId": "k1",
-            "value": "U2EsXXLGFkn-g4mjeDPuTlyUjFhAv7kFezFH767HMpjMsbpqFOINs4stkkufWUCyD_la-67y57EQbD0uzhwjDw"
+            "value": "LEXdNjCytKawf9QrZveME5Cn_jW8YzaM6JT4QmrR3SXXlxi9PBFx9Yt9rajK-GZg0US0Mw_68RaeMFmlg-yzBQ"
           }
         }
       },
@@ -279,8 +396,10 @@
             "test": true,
             "deliveries": {
               "delivered": 0,
+              "done": 0,
               "failed": 0,
-              "pending": 1
+              "pending": 2,
+              "dead": 0
             },
             "latencyMs": null
           }
@@ -334,8 +453,10 @@
               "test": false,
               "deliveries": {
                 "delivered": 0,
+                "done": 0,
                 "failed": 0,
-                "pending": 1
+                "pending": 2,
+                "dead": 0
               },
               "latencyMs": null
             },
@@ -357,8 +478,10 @@
               "test": true,
               "deliveries": {
                 "delivered": 0,
+                "done": 0,
                 "failed": 0,
-                "pending": 1
+                "pending": 2,
+                "dead": 0
               },
               "latencyMs": null
             }
@@ -394,8 +517,10 @@
           "test": true,
           "deliveries": {
             "delivered": 0,
+            "done": 0,
             "failed": 0,
-            "pending": 1
+            "pending": 2,
+            "dead": 0
           },
           "latencyMs": null,
           "headers": {
@@ -447,6 +572,125 @@
       }
     },
     {
+      "name": "deliveryStatus",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/subscribers/workers/status",
+        "tenant": "t_hyc93ahxacw4"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "subscriber": "workers",
+          "delivery": {
+            "mode": "one",
+            "strategy": {
+              "kind": "sticky",
+              "key": "{target}"
+            },
+            "prefetch": 10,
+            "receipts": {
+              "timeoutSeconds": 60,
+              "attempts": 5,
+              "backoff": {
+                "kind": "exponential",
+                "initialSeconds": 10,
+                "maxSeconds": 900
+              },
+              "errors": true
+            }
+          },
+          "instances": [],
+          "backlog": 2,
+          "parked": 0,
+          "retrying": 1,
+          "dead": 0,
+          "errorRate": {
+            "lastHour": {
+              "done": 0,
+              "failed": 0,
+              "rate": null
+            },
+            "lastDay": {
+              "done": 0,
+              "failed": 0,
+              "rate": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "deliveryStatus.missing",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/subscribers/nobody/status",
+        "tenant": "t_hyc93ahxacw4"
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "error": {
+            "code": "not_found",
+            "message": "no subscriber nobody"
+          }
+        }
+      }
+    },
+    {
+      "name": "deadLetters",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/dead-letters?subscriber=workers&limit=50",
+        "tenant": "t_hyc93ahxacw4"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "deadLetters": [],
+          "next": null
+        }
+      }
+    },
+    {
+      "name": "replayDeadLetters",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/dead-letters/replay",
+        "tenant": "t_hyc93ahxacw4",
+        "body": {
+          "subscriber": "workers",
+          "all": true
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "replayed": 0
+        }
+      }
+    },
+    {
+      "name": "dropDeadLetters",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/dead-letters/drop",
+        "tenant": "t_hyc93ahxacw4",
+        "body": {
+          "subscriber": "workers",
+          "ids": [
+            "nope"
+          ]
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "dropped": 0
+        }
+      }
+    },
+    {
       "name": "stream",
       "request": {
         "method": "GET",
@@ -484,6 +728,46 @@
               "verificationFailures": 0,
               "deliveries": 0,
               "deliveryFailures": 0,
+              "deliveriesDone": 0,
+              "redeliveries": 0,
+              "deadLetters": 0,
+              "rateLimited": 0,
+              "bytes": 112,
+              "latencyP50Ms": null,
+              "latencyP95Ms": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "usage.subscriber",
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/tenants/usage?from=2026-12-01T00%3A00%3A00.000Z&to=2026-12-04T00%3A00%3A00.000Z&by=hour%2Csubscriber&tenant=t_hyc93ahxacw4",
+        "tenant": null
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "from": "2026-12-01T00:00:00.000Z",
+          "to": "2026-12-04T00:00:00.000Z",
+          "by": [
+            "hour",
+            "subscriber"
+          ],
+          "rows": [
+            {
+              "tenant": "t_hyc93ahxacw4",
+              "bucket": "2026-12-03T10",
+              "subscriber": "",
+              "events": 2,
+              "verificationFailures": 0,
+              "deliveries": 0,
+              "deliveryFailures": 0,
+              "deliveriesDone": 0,
+              "redeliveries": 0,
+              "deadLetters": 0,
               "rateLimited": 0,
               "bytes": 112,
               "latencyP50Ms": null,
@@ -501,7 +785,7 @@
         "tenant": null,
         "body": {
           "config": {
-            "schema": 2,
+            "schema": 3,
             "tenant": "t_hyc93ahxacw4",
             "version": 8,
             "issuedAt": "2026-12-03T09:00:00.000Z",
@@ -513,7 +797,16 @@
               "subscribers": 10,
               "retentionDays": 3,
               "ratePerSourcePerMinute": 600,
-              "overLimit": "refuse"
+              "overLimit": "refuse",
+              "delivery": {
+                "modes": [
+                  "all",
+                  "one"
+                ],
+                "receipts": true,
+                "maxInstances": 10,
+                "maxInFlight": 100
+              }
             },
             "projects": [
               {
@@ -537,7 +830,8 @@
                       "source": "ci"
                     },
                     "to": [
-                      "my-server"
+                      "my-server",
+                      "workers"
                     ]
                   }
                 ]
@@ -549,14 +843,43 @@
                 "name": "my-server",
                 "project": "acme-shop",
                 "tokenSha256": "02c523d192c9c5b21bf1dbabcb69045edee1756284781952400f9ef24ea15a4d",
-                "filters": []
+                "filters": [],
+                "delivery": {
+                  "mode": "all",
+                  "receipts": null
+                }
+              },
+              {
+                "id": "sub_w0rk3rs0000000000",
+                "name": "workers",
+                "project": null,
+                "tokenSha256": "b28c1aacf82ae8e5970060e09878e97aa6ee95586d32070832e2b49b0c0f6fc9",
+                "filters": [],
+                "delivery": {
+                  "mode": "one",
+                  "strategy": {
+                    "kind": "sticky",
+                    "key": "{target}"
+                  },
+                  "prefetch": 10,
+                  "receipts": {
+                    "timeoutSeconds": 60,
+                    "attempts": 5,
+                    "backoff": {
+                      "kind": "exponential",
+                      "initialSeconds": 10,
+                      "maxSeconds": 900
+                    },
+                    "errors": true
+                  }
+                }
               }
             ]
           },
           "signature": {
             "alg": "Ed25519",
             "keyId": "k1",
-            "value": "AufR7Qdc4N61FIKF6FK1I2IlBAwdVfR1uNuQ54eFQdnH9BVXkJ98-vHigeZTXQ8t4m2rzfSysY_4P4tnfV1CDQ"
+            "value": "Jgux80SGzcZV0JhlbAv4dKSRDEQVCSuQlA-Ys9cZc2xecvP7dpzntOykSnlqJhayu1MtT0CYTnDo4_gzz9a9Ag"
           }
         }
       },

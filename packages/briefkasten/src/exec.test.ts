@@ -52,6 +52,20 @@ describe("run", () => {
     expect(result.exitCode).not.toBe(0);
   });
 
+  it("kills the child after its timeout, which has no exit code", async () => {
+    const result = await run(["node", "-e", "setTimeout(() => {}, 5000)"], { timeoutMs: 50 });
+    expect(result).toMatchObject({ ok: false, exitCode: -1 });
+  });
+
+  it("refuses an empty command", async () => {
+    await expect(run([])).rejects.toMatchObject({ code: "ERR_INVALID_ARG_VALUE" });
+  });
+
+  it("runs a command that exits without reading its input", async () => {
+    const result = await run(["node", "-e", "process.exit(0)"], { input: "x".repeat(8_000_000) });
+    expect(result).toMatchObject({ ok: true, exitCode: 0 });
+  });
+
   it("merges the working directory", async () => {
     const result = await run(["node", "-e", "console.log(process.cwd())"], {
       cwd: "/tmp",

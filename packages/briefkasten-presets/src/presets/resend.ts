@@ -12,8 +12,7 @@ export const resend = presetAdapter(
     id: "resend",
     name: "Resend",
     category: "email",
-    description:
-      "Email delivery events from Resend: sent, delivered, bounced, opened.",
+    description: "Email delivery events from Resend: sent, delivered, bounced, opened.",
     verification:
       "Resend sends through Svix: Standard Webhooks signatures (`svix-signature`), keyed with the webhook's signing secret; the timestamp must be within five minutes.",
     docs: "https://resend.com/docs/dashboard/webhooks/verify-webhooks-requests",
@@ -54,7 +53,11 @@ export const resend = presetAdapter(
             subject: "Your order",
           },
         },
-        expect: { event: "email.delivered", target: "4ef9a417-02e9-4d39-ad75-9611e0fcc33c", dedupe: "dlv_test" },
+        expect: {
+          event: "email.delivered",
+          target: "4ef9a417-02e9-4d39-ad75-9611e0fcc33c",
+          dedupe: "dlv_test",
+        },
       },
     ],
   }),

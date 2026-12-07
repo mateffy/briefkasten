@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBriefkastenClient } from "./client";
 import type { BriefkastenEvent } from "./events";
 import { encodeSse, encodeWs } from "./protocol";
-import type { StreamSocket } from "./stream-client";
+import { messageInbox, type StreamSocket } from "./stream-client";
 
 function event(id: string): BriefkastenEvent {
   return {
@@ -39,10 +39,13 @@ function gateway(answers: readonly (() => Promise<Response>)[]): Seen[] {
   return seen;
 }
 
-async function take(stream: AsyncIterable<BriefkastenEvent>, count: number): Promise<string[]> {
+async function take(
+  stream: AsyncIterable<{ readonly event: BriefkastenEvent }>,
+  count: number,
+): Promise<string[]> {
   const ids: string[] = [];
   for await (const each of stream) {
-    ids.push(each.id);
+    ids.push(each.event.id);
     if (ids.length === count) {
       break;
     }
@@ -53,6 +56,8 @@ async function take(stream: AsyncIterable<BriefkastenEvent>, count: number): Pro
 afterEach(() => {
   vi.unstubAllGlobals();
 });
+
+const deliveryInfo = (id: string) => ({ id, attempt: 1, leaseMs: 30_000 });
 
 describe("createBriefkastenClient", () => {
   it("streams events from /api/v1/stream with the token, filters and project", async () => {
@@ -119,7 +124,10 @@ describe("createBriefkastenClient", () => {
     });
     expect(await take(client.listen(), 2)).toEqual(["e1", "e2"]);
     expect(requests).toEqual(["http://gw/api/v1/stream", "http://gw/api/v1/stream"]);
-    expect(pauses).toEqual([1000]);
+    // The first backoff, jittered: from half of it to all of it.
+    expect(pauses).toHaveLength(1);
+    expect(pauses[0]).toBeGreaterThanOrEqual(500);
+    expect(pauses[0]).toBeLessThanOrEqual(1000);
     expect(opens).toBe(2);
   });
 
@@ -251,5 +259,116 @@ describe("createBriefkastenClient", () => {
     });
     expect(await take(client.listen(), 1)).toEqual([]);
     expect(seen).toHaveLength(0);
+  });
+});
+
+describe("createBriefkastenClient with receipts", () => {
+  const hello = {
+    instance: "i_1",
+    subscriber: "workers",
+    mode: "one" as const,
+    receipts: { timeoutMs: 30_000, errors: true, retryMs: 1000 },
+    prefetch: 2,
+  };
+
+  it("hands each delivery with its ack, sends the receipts before it closes, and acks what it filters out", async () => {
+    const sent: string[] = [];
+    const hellos: unknown[] = [];
+    const connect = (): Promise<StreamSocket> =>
+      Promise.resolve({
+        send: (text) => {
+          sent.push(text);
+        },
+        close: () => undefined,
+        messages: (async function* () {
+          yield encodeWs({ kind: "hello", hello });
+          yield encodeWs({
+            kind: "event",
+            event: { ...event("e0"), source: "other" },
+            delivery: deliveryInfo("dl_0"),
+          });
+          yield encodeWs({ kind: "revoke", delivery: "dl_x", reason: "expired" });
+          yield encodeWs({ kind: "event", event: event("e9"), delivery: deliveryInfo("dl_9") });
+          yield encodeWs({ kind: "event", event: event("e9"), delivery: deliveryInfo("dl_9b") });
+          yield encodeWs({ kind: "event", event: event("e1"), delivery: deliveryInfo("dl_1") });
+        })(),
+        closeCode: () => undefined,
+      });
+    const client = createBriefkastenClient({
+      url: "https://gw",
+      token: "t",
+      transport: "websocket",
+      connect,
+      receipts: true,
+      instance: "i_1",
+      prefetch: 2,
+      maxRunMs: 60_000,
+      redactError: () => ({ message: "scrubbed" }),
+      onHello: (each) => hellos.push(each),
+    });
+    for await (const delivered of client.listen("gh:push")) {
+      if (delivered.event.id === "e9") {
+        // Handled once; its redelivery is answered done without coming back.
+        delivered.ack();
+        continue;
+      }
+      expect(delivered.event.id).toBe("e1");
+      expect(delivered.delivery).toEqual(deliveryInfo("dl_1"));
+      expect(delivered.signal.aborted).toBe(false);
+      delivered.ack();
+      break;
+    }
+    expect(hellos).toEqual([hello]);
+    expect(sent.map((text) => JSON.parse(text))).toEqual([
+      {
+        type: "receipts",
+        receipts: [
+          { delivery: "dl_0", outcome: "done", durationMs: expect.any(Number) },
+          { delivery: "dl_9", outcome: "done", durationMs: expect.any(Number) },
+          { delivery: "dl_9b", outcome: "done", durationMs: 0 },
+          { delivery: "dl_1", outcome: "done", durationMs: expect.any(Number) },
+        ],
+      },
+    ]);
+  });
+
+  it("tells a running delivery to stop once the caller closed and the drain time ran out", async () => {
+    const stop = new AbortController();
+    const connect = (): Promise<StreamSocket> => {
+      const waiting = messageInbox();
+      waiting.push(encodeWs({ kind: "event", event: event("e1"), delivery: deliveryInfo("dl_1") }));
+      return Promise.resolve({
+        send: () => undefined,
+        close: () => {
+          waiting.end();
+        },
+        messages: waiting.messages,
+        closeCode: waiting.closeCode,
+      });
+    };
+    const client = createBriefkastenClient({
+      url: "https://gw",
+      transport: "websocket",
+      connect,
+      receipts: true,
+      signal: stop.signal,
+      drainMs: 1,
+      clock: {
+        now: () => Date.now(),
+        set: (run, ms) => {
+          const timer = setTimeout(run, ms);
+          return () => clearTimeout(timer);
+        },
+      },
+    });
+    for await (const delivered of client.listen()) {
+      stop.abort();
+      // Closing waits for the running delivery first: its signal aborts only after the drain.
+      expect(delivered.signal.aborted).toBe(false);
+      await new Promise<void>((resolve) => {
+        delivered.signal.addEventListener("abort", () => resolve());
+      });
+      expect(delivered.signal.aborted).toBe(true);
+    }
   });
 });

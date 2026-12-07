@@ -2,16 +2,18 @@ import { describe, expect, it } from "vitest";
 import { sha256Hex } from "./crypto";
 import {
   DEFAULT_MAX_BODY_BYTES,
+  configSubscriber,
   fileTenantOf,
   parseDocument,
   settingsOf,
   shapeOf,
   withShape,
+  type ConfigDocument,
   type SecretResolver,
   type SecretValue,
 } from "./document";
 import { ConfigError } from "./errors";
-import { NO_LIMITS } from "./model";
+import { DEFAULT_DELIVERY, NO_LIMITS } from "./model";
 
 /** Resolves `{ $env: X }` to `env:X`, `{ $secret: k }` to `secret:k`, a value to itself. */
 const resolve: SecretResolver = (value: SecretValue) =>
@@ -54,6 +56,12 @@ function refused(input: unknown): string {
   return "none";
 }
 
+const tokensOf = async (tokens: unknown) => {
+  const document = parseDocument({ mode: "single", tokens }, "t");
+  const settings = await settingsOf(document, resolve);
+  return (await fileTenantOf(document, settings, resolve)).tokens;
+};
+
 describe("parseDocument", () => {
   it("applies the defaults", () => {
     const document = parseDocument({ mode: "single" }, "x");
@@ -68,9 +76,9 @@ describe("parseDocument", () => {
   });
 
   it("refuses a source with no secrets", () => {
-    expect(refused({ mode: "single", sources: { gh: { adapter: "github", secrets: [] } } })).toMatch(
-      /sources\.gh\.secrets/,
-    );
+    expect(
+      refused({ mode: "single", sources: { gh: { adapter: "github", secrets: [] } } }),
+    ).toMatch(/sources\.gh\.secrets/);
   });
 
   it("refuses what a mode does not have, naming the file", () => {
@@ -143,6 +151,8 @@ describe("settingsOf", () => {
     expect(settings.auth).toEqual({ email: false, device: false });
     expect(settings.controlPlane).toBeUndefined();
     expect(settings.admins).toEqual({});
+    const multi = await settingsOf(parseDocument({ mode: "multi" }, "x"), resolve);
+    expect(multi.admins).toEqual({});
   });
 
   it("reads the given settings and their secrets", async () => {
@@ -242,9 +252,46 @@ describe("fileTenantOf", () => {
           filters: [],
           tokenSha256: await sha256Hex("env:TOKEN"),
           createdAt: "",
+          delivery: { mode: "all", receipts: null },
         },
       },
     });
+  });
+
+  it("fills a token's delivery policy with the authoring defaults, and refuses one on a manage token", async () => {
+    const tokens = await tokensOf({
+      a: { scope: "subscribe", token: "a", delivery: { mode: "one" } },
+      b: { scope: "subscribe", token: "b", delivery: { mode: "one", receipts: true } },
+      c: { scope: "subscribe", token: "c", delivery: { mode: "all", receipts: { attempts: 2 } } },
+      d: { scope: "subscribe", token: "d", delivery: { mode: "one", prefetch: 3, receipts: true } },
+      ops: { scope: "manage", token: "o" },
+    });
+    expect(tokens["a"]?.delivery).toEqual({
+      mode: "one",
+      strategy: { kind: "round-robin" },
+      prefetch: null,
+      receipts: null,
+    });
+    expect(tokens["b"]?.delivery).toEqual({
+      mode: "one",
+      strategy: { kind: "round-robin" },
+      prefetch: 10,
+      receipts: {
+        timeoutSeconds: 30,
+        attempts: 5,
+        backoff: { kind: "exponential", initialSeconds: 5, maxSeconds: 600 },
+        errors: true,
+      },
+    });
+    expect(tokens["c"]?.delivery).toMatchObject({
+      mode: "all",
+      receipts: { attempts: 2, timeoutSeconds: 30 },
+    });
+    expect(tokens["d"]?.delivery).toMatchObject({ prefetch: 3 });
+    expect(tokens["ops"]?.delivery).toBeNull();
+    await expect(
+      tokensOf({ ops: { scope: "manage", token: "o", delivery: { mode: "all" } } }),
+    ).rejects.toThrow("only a subscribe token has a delivery policy");
   });
 
   it("keeps a token's given hash and has no owners by default", async () => {
@@ -258,5 +305,34 @@ describe("fileTenantOf", () => {
     const tenant = await fileTenantOf(document, await settingsOf(document, resolve), resolve);
     expect(tenant.owners).toEqual([]);
     expect(tenant.tokens["ci"]).toMatchObject({ tokenSha256: "c".repeat(64), createdAt: "t" });
+  });
+});
+
+/** A single-mode document with these tokens. */
+function doc(tokens: unknown): ConfigDocument {
+  return parseDocument({ mode: "single", tokens }, "t");
+}
+
+describe("configSubscriber", () => {
+  it("is the one subscribe token given as a value, with its delivery policy", () => {
+    expect(configSubscriber(doc({ a: { scope: "subscribe", token: "x" } }))).toEqual({
+      token: "x",
+      delivery: DEFAULT_DELIVERY,
+    });
+    expect(
+      configSubscriber(
+        doc({ a: { scope: "subscribe", token: "x", delivery: { mode: "one", receipts: true } } }),
+      )?.delivery,
+    ).toMatchObject({ mode: "one", prefetch: 10 });
+    expect(
+      configSubscriber(doc({ a: { scope: "subscribe", token: { $env: "X" } } })),
+    ).toBeUndefined();
+    expect(configSubscriber(doc({ a: { scope: "manage", token: "x" } }))).toBeUndefined();
+    expect(
+      configSubscriber(
+        doc({ a: { scope: "subscribe", token: "x" }, b: { scope: "subscribe", token: "y" } }),
+      ),
+    ).toBeUndefined();
+    expect(configSubscriber(parseDocument({ mode: "single" }, "t"))).toBeUndefined();
   });
 });

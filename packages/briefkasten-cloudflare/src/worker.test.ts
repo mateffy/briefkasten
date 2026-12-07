@@ -198,6 +198,21 @@ describe("the Worker", () => {
     });
   });
 
+  it("sends an SSE client's receipts to its tenant's object, body and all", async () => {
+    const { env, seen } = setup();
+    await worker.fetch(
+      new Request("https://inbox.example/t/acme/stream/receipts", {
+        method: "POST",
+        body: '{"instance":"a"}',
+      }),
+      env,
+    );
+    expect(seen.at(-1)).toMatchObject({
+      object: "acme",
+      url: "https://inbox.example/t/acme/stream/receipts",
+    });
+  });
+
   it("sends an admin's call to the tenant its path or Briefkasten-Tenant names", async () => {
     const { env, seen } = setup();
     await worker.fetch(

@@ -151,6 +151,43 @@ describe("TenantHost", () => {
     expect(s.state.alarm).toBe(T0 + 60 * 60 * 1000);
   });
 
+  it("hands a socket's text messages to its session, ignores binary ones, and the alarm runs the dispatcher", async () => {
+    const s = await pushed();
+    await s.host.fetch(streamRequest());
+    const [socket] = s.state.sockets;
+    if (socket === undefined) {
+      throw new Error("a socket");
+    }
+    await s.host.message(socket, '{"type":"extend","deliveries":[{"delivery":"x"}]}');
+    await s.host.message(socket, new ArrayBuffer(2));
+    await (await setup()).host.message(socket, "{}");
+    s.state.alarm = null;
+    await s.host.alarm();
+    expect(s.state.alarm).toBe(T0 + 60 * 60 * 1000);
+  });
+
+  it("sets the alarm to a delivery's lease when its subscriber has receipts", async () => {
+    const s = await setup();
+    const base = await desiredConfig("acme", 1);
+    const receipts = {
+      timeoutSeconds: 30,
+      attempts: 3,
+      backoff: { kind: "fixed", initialSeconds: 1, maxSeconds: 10 },
+      errors: true,
+    } as const;
+    await push(s, {
+      ...base,
+      subscribers: base.subscribers.map((each) => ({
+        ...each,
+        delivery: { mode: "all", receipts },
+      })),
+    });
+    await s.host.fetch(streamRequest("?receipts=1&instance=box"));
+    expect((await deliver(s)).status).toBeLessThan(300);
+    await tick();
+    expect(s.state.alarm).toBe(T0 + 30_000);
+  });
+
   it("serves the stream as SSE without an upgrade", async () => {
     const s = await pushed();
     const response = await s.host.fetch(

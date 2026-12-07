@@ -1,0 +1,62 @@
+import { presetAdapter, type WebhookDelivery } from "briefkasten";
+import { describe, expect, it } from "vitest";
+import { sentryPreset } from "./preset";
+import { deliveries } from "./samples";
+
+/**
+ * The sentry preset on its own, without the adapter's code: a delivery signed with the source's
+ * secret is accepted as the event and target the preset names; one signed with another secret,
+ * or changed after signing, is refused. Sentry signs it with HMAC-SHA256 of the body (`Sentry-Hook-Signature`).
+ */
+
+const NOW = Date.parse("2026-12-03T12:00:00.000Z");
+const SECRET = "6b".repeat(32);
+const OTHER = "7a".repeat(32);
+
+/** Posts `delivery`, signed with `key` (its body changed after signing when `change` says so). */
+async function post(
+  delivery: WebhookDelivery,
+  key: string,
+  change: (body: string) => string = (body) => body,
+): Promise<{ readonly status: number; readonly events: readonly unknown[] }> {
+  const instance = presetAdapter(sentryPreset).create(
+    {},
+    { tenant: "t", project: "p", source: "sentry", secrets: [SECRET], now: () => NOW },
+  );
+  const signed = await delivery.sign(delivery.payload, { secret: key, now: NOW, id: "dlv_1" });
+  const result = await instance.handleWebhook(
+    new Request("https://hooks.example/hooks/p/sentry", {
+      method: "POST",
+      headers: signed.headers,
+      body: change(signed.body),
+    }),
+    { rest: "" },
+  );
+  return { status: result.response.status, events: result.events };
+}
+
+describe("the sentry preset", () => {
+  it("keeps the source's secret in hex format", () => {
+    expect(sentryPreset.id).toBe("sentry");
+    expect(sentryPreset.secret.format).toBe("hex");
+  });
+
+  it("accepts a delivery signed with the secret, as the event and target it names", async () => {
+    const result = await post(deliveries.issue.created({ number: 42 }), SECRET);
+    expect(result.status).toBeLessThan(300);
+    expect(result.events).toEqual([
+      expect.objectContaining({ event: "issue.created", target: "issue:42" }),
+    ]);
+  });
+
+  it("refuses a delivery signed with another secret, or changed after signing", async () => {
+    const forged = await post(deliveries.issue.created({ number: 42 }), OTHER);
+    expect(forged.status).toBe(401);
+    expect(forged.events).toEqual([]);
+    const changed = await post(deliveries.issue.created({ number: 42 }), SECRET, (body) =>
+      body.replace(/}$/, " }"),
+    );
+    expect(changed.status).toBe(401);
+    expect(changed.events).toEqual([]);
+  });
+});

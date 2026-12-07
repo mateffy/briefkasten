@@ -14,8 +14,7 @@ export const standardWebhooks = presetAdapter(
     id: "standard-webhooks",
     name: "Standard Webhooks / Svix",
     category: "generic",
-    description:
-      "Any provider that signs the Standard Webhooks or Svix way.",
+    description: "Any provider that signs the Standard Webhooks or Svix way.",
     verification:
       "Standard Webhooks signatures (`webhook-signature` or `svix-signature`), HMAC-SHA256 of `<id>.<timestamp>.<body>`, keyed with the `whsec_` secret; the timestamp must be within five minutes.",
     docs: "https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md",
@@ -38,7 +37,11 @@ export const standardWebhooks = presetAdapter(
       {
         event: "invoice.paid",
         title: "A delivery in the Standard Webhooks format",
-        payload: { type: "invoice.paid", timestamp: "2026-12-06T12:00:00Z", data: { id: "inv_acme1" } },
+        payload: {
+          type: "invoice.paid",
+          timestamp: "2026-12-06T12:00:00Z",
+          data: { id: "inv_acme1" },
+        },
         expect: { event: "invoice.paid", target: "inv_acme1", dedupe: "dlv_test" },
       },
     ],

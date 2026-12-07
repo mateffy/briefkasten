@@ -421,6 +421,7 @@ describe("a WebSocket stream", () => {
             close: () => {
               closed += 1;
             },
+            receive: () => Promise.resolve(),
             ended: () => undefined,
           },
         }),

@@ -1,5 +1,7 @@
 import { adapterRegistry } from "@briefkasten/presets";
 import {
+  ALL_DELIVERY,
+  DEFAULT_DELIVERY,
   applyMutation,
   parseDocument,
   settingsOf,
@@ -134,13 +136,14 @@ export const UNLIMITED: Limits = {
   retentionDays: 3,
   ratePerSourcePerMinute: null,
   overLimit: "refuse",
+  delivery: ALL_DELIVERY,
 };
 
 /** A kept token for `token`, hashed as the gateway keeps it. */
 export async function tokenFor(
   token: string,
   scope: Token["scope"],
-  more: Partial<Pick<Token, "project" | "filters">> = {},
+  more: Partial<Pick<Token, "project" | "filters" | "delivery">> = {},
 ): Promise<Token> {
   return {
     scope,
@@ -148,6 +151,7 @@ export async function tokenFor(
     filters: more.filters ?? [],
     tokenSha256: await sha256Hex(token),
     createdAt: "2026-12-01T00:00:00.000Z",
+    delivery: more.delivery ?? (scope === "subscribe" ? DEFAULT_DELIVERY : null),
   };
 }
 
@@ -204,6 +208,7 @@ export function memoryConfig(
         const shape = applyMutation(found, mutation, {
           secret: (value) => value,
           token: (token) => token,
+          delivery: (token, policy) => ({ ...token, delivery: policy }),
         });
         tenants.set(name, { ...found, ...shape, version: found.version + 1 });
       }
@@ -231,6 +236,7 @@ export interface World {
   readonly gateway: Gateway;
   readonly store: ReturnType<typeof memoryStores>["events"];
   readonly kv: ReturnType<typeof memoryStores>["kv"];
+  readonly delivery: ReturnType<typeof memoryStores>["delivery"];
   readonly config: ReturnType<typeof memoryConfig>;
   readonly logs: string[];
   readonly started: string[];
@@ -259,13 +265,14 @@ export async function world(options: WorldOptions): Promise<World> {
   const settings = await settingsFor(options.document);
   const config = memoryConfig(settings, options.tenants);
   const clock = { now: NOW };
-  const { events, kv } = memoryStores({ now: () => clock.now });
+  const { events, kv, delivery: deliveryStore } = memoryStores({ now: () => clock.now });
   const logs: string[] = [];
   const started: string[] = [];
   const gateway = await createGateway({
     config,
     store: events,
     kv,
+    delivery: deliveryStore,
     adapters: adapterRegistry(options.adapters ?? [echoAdapter(started), loose]),
     runtime: { now: () => clock.now, random: countingRandom() },
     log: (line) => logs.push(line),
@@ -275,6 +282,7 @@ export async function world(options: WorldOptions): Promise<World> {
     gateway,
     store: events,
     kv,
+    delivery: deliveryStore,
     config,
     logs,
     started,

@@ -11,8 +11,7 @@ export const stripe = presetAdapter(
     id: "stripe",
     name: "Stripe",
     category: "payments",
-    description:
-      "Payments, invoices and subscriptions from a Stripe account.",
+    description: "Payments, invoices and subscriptions from a Stripe account.",
     verification:
       "Stripe signs each delivery with HMAC-SHA256 of `<t>.<body>` (`Stripe-Signature: t=…,v1=…`), keyed with the endpoint's signing secret; `t` must be within five minutes.",
     docs: "https://docs.stripe.com/webhooks#verify-manually",
@@ -25,7 +24,10 @@ export const stripe = presetAdapter(
     spec: {
       verify: {
         scheme: "hmac",
-        signature: { from: { header: "stripe-signature" }, format: { kind: "pairs", signatureKey: "v1" } },
+        signature: {
+          from: { header: "stripe-signature" },
+          format: { kind: "pairs", signatureKey: "v1" },
+        },
         signed: "{pair:t}.{body}",
         timestamp: { from: { template: "{pair:t}" } },
       },
@@ -54,7 +56,9 @@ export const stripe = presetAdapter(
           type: "invoice.paid",
           created: 1_796_558_400,
           livemode: false,
-          data: { object: { id: "in_1Acme", object: "invoice", customer: "cus_Acme", amount_paid: 4200 } },
+          data: {
+            object: { id: "in_1Acme", object: "invoice", customer: "cus_Acme", amount_paid: 4200 },
+          },
         },
         expect: { event: "invoice.paid", target: "cus_Acme", dedupe: "evt_1AcmeInvoicePaid" },
       },

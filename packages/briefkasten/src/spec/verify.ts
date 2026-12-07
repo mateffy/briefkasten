@@ -107,7 +107,7 @@ async function verifyToken(
 ): Promise<Verified> {
   for (const place of spec.in) {
     const raw = await sourceText(place.from, context.scope);
-    if (raw !== undefined && raw.startsWith(place.prefix)) {
+    if (raw?.startsWith(place.prefix) === true) {
       const token = raw.slice(place.prefix.length).trim();
       const secret = context.secrets.find((each) => constantTimeEqual(token, each));
       return secret === undefined ? REFUSED : { ok: true, secret, timestamp: "none" };
@@ -123,11 +123,17 @@ async function verifyBasic(
   context: VerifyContext,
 ): Promise<Verified> {
   const header = context.scope.headers.get("authorization") ?? "";
-  const decoded = header.startsWith(BASIC) ? decode(header.slice(BASIC.length).trim(), "base64") : undefined;
+  const decoded = header.startsWith(BASIC)
+    ? decode(header.slice(BASIC.length).trim(), "base64")
+    : undefined;
   const text = decoded === undefined ? "" : new TextDecoder().decode(decoded);
   const colon = text.indexOf(":");
   const username = await render(spec.username, context.scope);
-  if (colon === -1 || username === undefined || !constantTimeEqual(text.slice(0, colon), username)) {
+  if (
+    colon === -1 ||
+    username === undefined ||
+    !constantTimeEqual(text.slice(0, colon), username)
+  ) {
     return REFUSED;
   }
   const password = text.slice(colon + 1);
@@ -150,7 +156,10 @@ async function verifyHmac(
     if (key !== undefined) {
       const expected = encode(await hmac(spec.algorithm, key, message), spec.encoding);
       // Every signature is compared, none skipped, so the time says nothing about which matched.
-      const matched = values.reduce((found, value) => constantTimeEqual(expected, value) || found, false);
+      const matched = values.reduce(
+        (found, value) => constantTimeEqual(expected, value) || found,
+        false,
+      );
       if (matched) {
         return { ok: true, secret, timestamp: await timestampOf(spec.timestamp, scope) };
       }
@@ -159,7 +168,9 @@ async function verifyHmac(
   return REFUSED;
 }
 
-type ImportAlgorithm = { readonly name: string } | { readonly name: string; readonly namedCurve: string };
+type ImportAlgorithm =
+  | { readonly name: string }
+  | { readonly name: string; readonly namedCurve: string };
 type ImportedKey = Awaited<ReturnType<typeof crypto.subtle.importKey>>;
 
 /** An asymmetric scheme's public key, imported; undefined when it does not read. */

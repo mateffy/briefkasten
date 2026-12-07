@@ -31,8 +31,7 @@ export const sentryPreset = definePreset({
   id: "sentry",
   name: "Sentry",
   category: "monitoring",
-  description:
-    "Issues, errors and alerts from a Sentry internal integration.",
+  description: "Issues, errors and alerts from a Sentry internal integration.",
   verification:
     "Sentry signs each delivery with HMAC-SHA256 of the body (`Sentry-Hook-Signature`), keyed with the integration's client secret.",
   docs: "https://docs.sentry.io/organization/integrations/integration-platform/webhooks/",
@@ -71,6 +70,7 @@ export const sentryPreset = definePreset({
       { match: "metric_alert.*", label: "metric_alert", schema: metricAlertEventSchema },
     ],
   },
-  targetDescription: "a Sentry issue (issue:<issue id>) or metric alert rule (alert_rule:<rule id>)",
+  targetDescription:
+    "a Sentry issue (issue:<issue id>) or metric alert rule (alert_rule:<rule id>)",
   fixtures: [],
 });

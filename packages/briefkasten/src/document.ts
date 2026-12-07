@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { ConfigError, zodErrorSummary } from "./errors";
 import {
+  DEFAULT_DELIVERY,
   DEFAULT_PROJECT,
   DEFAULT_RETENTION_DAYS,
+  DeliveryPolicy,
   DEFAULT_TENANT,
   Limits,
   Mode,
@@ -18,6 +20,7 @@ import {
   type Token,
   withDefaultProject,
 } from "./model";
+import { DeliveryDocument } from "./delivery-document";
 import { MODES, hookPath, type HookPath } from "./modes";
 import { sha256Hex } from "./crypto";
 import type { StoredSecret } from "./secrets";
@@ -115,6 +118,8 @@ const TokenFields = z.object({
   project: Name.nullable().default(null),
   filters: z.array(z.string().min(1)).default([]),
   createdAt: z.string().optional(),
+  /** A subscriber's delivery policy (default: every connection gets every event). */
+  delivery: DeliveryDocument.optional(),
 });
 export const TokenDocument = z.union([
   TokenFields.extend({ tokenSha256: Sha256 }).strict(),
@@ -325,6 +330,33 @@ async function mailOf(
     : { ...rest, password: await resolve(password, "mail.password") };
 }
 
+/**
+ * The config's subscriber, for a client that runs from the config (`briefkasten run`,
+ * `briefkasten listen` next to it): the one subscribe token given as a value, with its delivery
+ * policy. `undefined` when there is none, or more than one.
+ */
+export function configSubscriber(
+  document: ConfigDocument,
+): { readonly token: string; readonly delivery: DeliveryPolicy } | undefined {
+  const plain = Object.values(document.tokens ?? {}).flatMap((token) =>
+    token.scope === "subscribe" && "token" in token && typeof token.token === "string"
+      ? [{ token: token.token, delivery: token.delivery ?? DEFAULT_DELIVERY }]
+      : [],
+  );
+  return plain.length === 1 ? plain[0] : undefined;
+}
+
+/** A token's delivery policy: a subscriber's, its default when it names none; nobody else's. */
+function deliveryOf(token: TokenDocument, where: string): DeliveryPolicy | null {
+  if (token.scope !== "subscribe") {
+    if (token.delivery !== undefined) {
+      throw new ConfigError(`${where}: only a subscribe token has a delivery policy`);
+    }
+    return null;
+  }
+  return token.delivery ?? DEFAULT_DELIVERY;
+}
+
 /** A token's hash: the one given, or the token's own. */
 async function hashOf(
   token: TokenDocument,
@@ -339,6 +371,7 @@ async function hashOf(
     filters: token.filters,
     tokenSha256,
     createdAt: token.createdAt ?? "",
+    delivery: deliveryOf(token, where),
   };
 }
 
@@ -362,6 +395,7 @@ function limitsOf(given: z.output<typeof LimitsDocument>): Limits {
     retentionDays: given.retentionDays ?? DEFAULT_RETENTION_DAYS,
     ratePerSourcePerMinute: given.ratePerSourcePerMinute ?? NO_LIMITS.ratePerSourcePerMinute,
     overLimit: given.overLimit ?? NO_LIMITS.overLimit,
+    delivery: given.delivery ?? NO_LIMITS.delivery,
   };
 }
 

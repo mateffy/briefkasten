@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { actionCallers } from "./actions";
-import { defineBinding } from "./adapter";
+import { defineBinding, type Action } from "./adapter";
 
-function bindings() {
+function bindings(id = "fake", extra: Record<string, Action> = {}) {
   const touch = defineBinding({
-    id: "fake",
+    id,
     events: { push: z.object({}) },
     options: {},
     secrets: ["s"],
@@ -26,9 +26,29 @@ function bindings() {
         inputSchema: z.object({}),
         run: () => Promise.resolve({ pong: true }),
       },
+      ...extra,
     },
   });
   return [touch];
+}
+
+/** A binding of `id` that declares no actions. */
+function bare(id: string) {
+  return defineBinding({
+    id,
+    events: {},
+    options: {},
+    secrets: ["s"],
+    definition: {
+      id,
+      optionsSchema: z.object({}),
+      events: {},
+      create: () => ({
+        handleWebhook: () => Promise.resolve({ response: new Response(), events: [] }),
+      }),
+    },
+    actions: {},
+  });
 }
 
 describe("actionCallers", () => {
@@ -75,5 +95,16 @@ describe("actionCallers", () => {
   it("returns an empty record when there are no bindings", () => {
     expect(actionCallers([])).toEqual({});
     expect(actionCallers(bindings())["other"]).toBeUndefined();
+  });
+
+  it("gathers a source's actions from all its bindings, and keeps each source's apart", async () => {
+    const extra: Action = { inputSchema: z.object({}), run: () => Promise.resolve("extra") };
+    const callers = actionCallers([...bindings(), bare("quiet"), ...bindings("fake", { extra })]);
+    expect(Object.keys(callers)).toEqual(["fake", "quiet"]);
+    expect(callers["fake"]?.names).toEqual(["touch", "ping", "extra"]);
+    await expect(callers["fake"]?.call("extra", { target: "x" })).resolves.toBe("extra");
+    await expect(callers["quiet"]?.call("touch", { target: "x" })).rejects.toThrowError(
+      'unknown action "touch" for source "quiet" (have: none)',
+    );
   });
 });

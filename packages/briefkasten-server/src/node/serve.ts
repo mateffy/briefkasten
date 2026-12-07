@@ -97,11 +97,15 @@ export async function serveNode(
       },
     );
   });
+  /** Upgraded connections (WebSockets): the server no longer tracks them, so close does. */
+  const upgraded = new Set<Duplex>();
   server.on("upgrade", (message: IncomingMessage, socket: Duplex, head: Buffer) => {
     if (options.upgrade === undefined) {
       socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
       return;
     }
+    upgraded.add(socket);
+    socket.once("close", () => upgraded.delete(socket));
     options.upgrade(message, socket, head);
   });
   await new Promise<void>((resolve, reject) => {
@@ -123,6 +127,9 @@ export async function serveNode(
     host: bound.address,
     close: async () => {
       await new Promise<void>((resolve, reject) => {
+        for (const socket of upgraded) {
+          socket.destroy();
+        }
         server.closeAllConnections();
         server.close((error) => {
           if (error === undefined) {

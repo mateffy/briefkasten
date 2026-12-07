@@ -97,12 +97,14 @@ export function targetFlags(args: Readonly<Record<string, unknown>>): TargetFlag
 export function repeated(rawArgs: readonly string[], name: string): string[] {
   const values: string[] = [];
   const flag = `--${name}`;
-  for (let index = 0; index < rawArgs.length; index++) {
-    const each = rawArgs[index] ?? "";
-    const next = rawArgs[index + 1];
-    if (each === flag && next !== undefined) {
-      values.push(next);
-      index++;
+  // Set by a bare flag: the next argument is its value.
+  let valueNext = false;
+  for (const each of rawArgs) {
+    if (valueNext) {
+      values.push(each);
+      valueNext = false;
+    } else if (each === flag) {
+      valueNext = true;
     } else if (each.startsWith(`${flag}=`)) {
       values.push(each.slice(flag.length + 1));
     }

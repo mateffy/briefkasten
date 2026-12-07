@@ -42,7 +42,10 @@ function details(adapter: AdapterView, out: (line: string) => void): void {
 
 export function adaptersCommand(deps: Deps): CommandDef {
   return cliCommand({
-    meta: { name: "adapters", description: "The adapters a source can use, or one adapter's setup" },
+    meta: {
+      name: "adapters",
+      description: "The adapters a source can use, or one adapter's setup",
+    },
     args: {
       ...TARGET_ARGS,
       adapter: { type: "positional", required: false, description: "One adapter, e.g. stripe" },

@@ -55,14 +55,27 @@ export function addressPattern(pattern: string): string {
   return parts.length === 2 ? `*:*:${String(parts[0])}:**:${String(parts[1])}` : pattern;
 }
 
+/**
+ * A pattern (short or full) compiled against an event's address: what every matcher of events
+ * uses (handlers, `app.on()`, listeners, a client's filters), so they cannot disagree.
+ */
+export function compilePattern(pattern: string): RegExp {
+  return compileFilter(addressPattern(pattern));
+}
+
+/** Whether an event's address matches any of the compiled patterns. */
+export function matchesCompiled(patterns: readonly RegExp[], event: BriefkastenEvent): boolean {
+  const address = eventAddress(event);
+  return patterns.some((each) => each.test(address));
+}
+
 /** Whether an event's address matches a pattern, or any of several (short or full). */
 export function matchesPattern(
   pattern: string | readonly string[],
   event: BriefkastenEvent,
 ): boolean {
-  const address = eventAddress(event);
   const patterns = typeof pattern === "string" ? [pattern] : pattern;
-  return patterns.some((each) => compileFilter(addressPattern(each)).test(address));
+  return matchesCompiled(patterns.map(compilePattern), event);
 }
 
 /** Whether an event matches any of the filters (short or full patterns); no filters match everything. */

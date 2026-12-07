@@ -20,7 +20,8 @@ export { SpecInstance } from "./spec/engine";
 export type { Checks, EngineOptions, Refine, RefineContext, Refined } from "./spec/engine";
 export { jwksCache } from "./spec/jwt";
 export type { JwksCache } from "./spec/jwt";
-export { TemplateError, parseTemplate } from "./spec/template";
+export { TemplateError, parseTemplate, render as renderTemplate } from "./spec/template";
+export type { EventScope, TemplateScope } from "./spec/template";
 export { UnsignableError, signerOf } from "./spec/signer";
 export type { Signer } from "./spec/signer";
 export {

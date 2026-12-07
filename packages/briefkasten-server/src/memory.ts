@@ -10,6 +10,8 @@ import {
   type UsageDimension,
   type UsageRow,
 } from "briefkasten";
+import { memoryDeliveryStore } from "./delivery/memory-store";
+import type { DeliveryStore } from "./delivery/store";
 
 /**
  * The memory stores: a ring of the most recent events per tenant, their deliveries, the meter
@@ -21,10 +23,11 @@ export const DEFAULT_CAPACITY = 10_000;
 
 const HOUR_LENGTH = 13;
 const DAY_LENGTH = 10;
-const FIELD_DIMENSIONS: readonly ("project" | "source" | "event")[] = [
+const FIELD_DIMENSIONS: readonly ("project" | "source" | "event" | "subscriber")[] = [
   "project",
   "source",
   "event",
+  "subscriber",
 ];
 
 /** The UTC hour a time falls in, e.g. `2026-12-03T14`. */
@@ -37,12 +40,13 @@ export function hourStart(hour: string): number {
   return Date.parse(`${hour}:00:00.000Z`);
 }
 
-/** One meter row: a tenant's counts in one hour for one project, source and event. */
+/** One meter row: a tenant's counts in one hour for one project, source, event and subscriber. */
 export interface MeterRow {
   readonly hour: string;
   readonly project: string;
   readonly source: string;
   readonly event: string;
+  readonly subscriber: string;
   readonly counts: Readonly<Record<Counter, number>>;
 }
 
@@ -52,6 +56,9 @@ function zeroCounts(): Record<Counter, number> {
     verificationFailures: 0,
     deliveries: 0,
     deliveryFailures: 0,
+    deliveriesDone: 0,
+    redeliveries: 0,
+    deadLetters: 0,
     rateLimited: 0,
     bytes: 0,
   };
@@ -128,6 +135,7 @@ interface TenantState {
 export interface MemoryStores {
   readonly events: EventStore;
   readonly kv: KeyValueStore;
+  readonly delivery: DeliveryStore;
 }
 
 /** Keeps only the events `keep` keeps, with their deliveries; answers how many it dropped. */
@@ -193,6 +201,9 @@ export function memoryStores(
           .slice(0, query.limit),
       );
     },
+    newest(tenant) {
+      return Promise.resolve(state(tenant).events.findLast(deliverable)?.id);
+    },
     get(tenant, id) {
       return Promise.resolve(state(tenant).events.find((event) => event.id === id));
     },
@@ -215,13 +226,28 @@ export function memoryStores(
       deliveries.set(eventId, [...(deliveries.get(eventId) ?? []), delivery]);
       return Promise.resolve();
     },
+    updateDelivery(tenant, eventId, deliveryId, patch) {
+      const deliveries = state(tenant).deliveries;
+      const log = deliveries.get(eventId) ?? [];
+      deliveries.set(
+        eventId,
+        log.map((each) => (each.id === deliveryId ? { ...each, ...patch } : each)),
+      );
+      return Promise.resolve();
+    },
     deliveries(tenant, eventId) {
       return Promise.resolve(state(tenant).deliveries.get(eventId) ?? []);
     },
     meter(entry) {
       const meter = state(entry.tenant).meter;
       const hour = hourOf(entry.at);
-      const key = JSON.stringify([hour, entry.project, entry.source, entry.event]);
+      const key = JSON.stringify([
+        hour,
+        entry.project,
+        entry.source,
+        entry.event,
+        entry.subscriber,
+      ]);
       const counts = countsOf(entry);
       const previous = meter.get(key);
       if (previous !== undefined) {
@@ -234,6 +260,7 @@ export function memoryStores(
         project: entry.project,
         source: entry.source,
         event: entry.event,
+        subscriber: entry.subscriber,
         counts,
       });
       return Promise.resolve();
@@ -244,8 +271,10 @@ export function memoryStores(
       );
       return Promise.resolve(groupUsage(rows, query.by));
     },
-    prune(tenant, before) {
-      return Promise.resolve(drop(state(tenant), (event) => Date.parse(event.at) >= before));
+    prune(tenant, before, keep = new Set()) {
+      return Promise.resolve(
+        drop(state(tenant), (event) => Date.parse(event.at) >= before || keep.has(event.id)),
+      );
     },
     dropTenant(tenant) {
       tenants.delete(tenant);
@@ -280,5 +309,5 @@ export function memoryStores(
     },
   };
 
-  return { events, kv };
+  return { events, kv, delivery: memoryDeliveryStore() };
 }

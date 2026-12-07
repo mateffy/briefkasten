@@ -7,7 +7,10 @@ const SECRET = `whsec_${Buffer.alloc(32, 9).toString("base64")}`;
 
 async function send(secret: string, sample: (typeof samples)[number]): Promise<Response> {
   const context = { secret, now: Date.now(), id: "msg_sample" };
-  const instance = adapter.create({}, { tenant: "t", project: "p", source: "posthog", secrets: [secret] });
+  const instance = adapter.create(
+    {},
+    { tenant: "t", project: "p", source: "posthog", secrets: [secret] },
+  );
   const delivery = await sample.delivery(context);
   const result = await instance.handleWebhook(
     new Request("http://gateway/hooks/posthog", {
@@ -42,7 +45,10 @@ describe("posthog samples", () => {
 describe("posthog builders, embedded", () => {
   it("every builder's delivery, sent signed, is verified by an embedded app and runs its handlers", async () => {
     const secret = `whsec_${Buffer.alloc(32, 9).toString("base64")}`;
-    const hooks = briefkasten({ sources: { ph: posthog({ secrets: [secret] }) }, log: () => undefined });
+    const hooks = briefkasten({
+      sources: { ph: posthog({ secrets: [secret] }) },
+      log: () => undefined,
+    });
     const titles: string[] = [];
     const events: string[] = [];
     hooks.on("ph:error", (event) => {

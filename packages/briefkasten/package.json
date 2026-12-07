@@ -1,6 +1,6 @@
 {
   "name": "briefkasten",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Webhooks for TypeScript apps: verified, typed events, embedded in your app or streamed from a gateway",
   "keywords": [
     "briefkasten",
@@ -55,13 +55,15 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "jiti": "^2.7.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@briefkasten/testing": "workspace:*",
     "@types/node": "^22.0.0",
     "tsdown": "^0.22.3",
     "typescript": "^5.8.0",

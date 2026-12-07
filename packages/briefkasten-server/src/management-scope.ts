@@ -23,6 +23,8 @@ import {
   type TokenView,
 } from "briefkasten";
 import type { Login } from "./auth";
+import type { DeliveryDriver } from "./delivery/driver";
+import type { DeliveryStore } from "./delivery/store";
 import type { Ingest } from "./ingest";
 import { monthStart, type Budget } from "./limits";
 import { subscribersOf } from "./routing";
@@ -53,7 +55,10 @@ export interface ManagementDeps {
   /** Every adapter this instance can load, for `adapters.list`. */
   readonly adapters: AdapterRegistry;
   readonly store: EventStore;
+  /** The dispatcher's state: dead letters, cursors, open deliveries. */
+  readonly delivery: DeliveryStore;
   readonly fanout: Fanout;
+  readonly driver: DeliveryDriver;
   readonly ingest: Ingest;
   readonly login: Login;
   readonly budget: Budget;
@@ -106,13 +111,14 @@ export function sourceView(settings: GatewayState["settings"], ref: SourceRef): 
 
 /** A kept token as the API shows it; a token's id on a self-hosted instance is its name. */
 export function tokenView(name: string, token: Tenant["tokens"][string]): TokenView {
-  return token.scope === "subscribe"
+  return token.scope === "subscribe" && token.delivery !== null
     ? {
         id: name,
         kind: "subscriber",
         name,
         project: token.project,
         filters: [...token.filters],
+        delivery: token.delivery,
         createdAt: token.createdAt,
       }
     : { id: name, kind: "management", name, scopes: [token.scope], createdAt: token.createdAt };
@@ -278,11 +284,17 @@ export function scopeOf(deps: ManagementDeps): Scope {
 
   async function summaryOf(tenant: Tenant, event: StoredEvent): Promise<EventDetail> {
     const log = await store.deliveries(tenant.name, event.id);
+    const sent = new Set(
+      log
+        .filter((each) => each.status !== "skipped" && each.status !== "dropped")
+        .map((each) => each.subscriber),
+    );
     const delivered = new Set(
       log.filter((each) => each.status === "delivered").map((each) => each.subscriber),
     );
+    const count = (status: string): number => log.filter((each) => each.status === status).length;
     const routed = event.verification.ok && !event.held ? subscribersOf(tenant, event) : [];
-    const first = log.find((each) => each.status === "delivered");
+    const first = log.find((each) => each.latencyMs !== null);
     return {
       id: event.id,
       project: event.project,
@@ -297,8 +309,10 @@ export function scopeOf(deps: ManagementDeps): Scope {
       test: event.test === true,
       deliveries: {
         delivered: delivered.size,
-        failed: log.filter((each) => each.status === "failed").length,
-        pending: routed.filter((name) => !delivered.has(name)).length,
+        done: count("done"),
+        failed: count("failed") + count("timeout") + count("lost"),
+        pending: count("pending") + routed.filter((name) => !sent.has(name)).length,
+        dead: count("dead"),
       },
       latencyMs: first?.latencyMs ?? null,
       headers: { ...event.headers },
@@ -332,7 +346,10 @@ export function scopeOf(deps: ManagementDeps): Scope {
     }
     for (const event of await store.held(tenant.name, DEFAULT_PAGE)) {
       await store.release(tenant.name, event.id);
-      deps.fanout.publish({ ...event, held: false });
+      const released = { ...event, held: false };
+      deps.fanout.publish(released);
+      // Behind a `one` group's cursor: the dispatcher hands it out by itself.
+      await deps.driver.offer(released, { direct: true });
     }
   }
 

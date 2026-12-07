@@ -45,10 +45,15 @@ function request(
   });
 }
 
-async function handle(
-  incoming: Request,
-): Promise<{ readonly status: number; readonly answer: unknown; readonly events: readonly unknown[] }> {
-  const instance = adapter.create({}, { tenant: "t", project: "p", source: "sentry", secrets: [SECRET] });
+async function handle(incoming: Request): Promise<{
+  readonly status: number;
+  readonly answer: unknown;
+  readonly events: readonly unknown[];
+}> {
+  const instance = adapter.create(
+    {},
+    { tenant: "t", project: "p", source: "sentry", secrets: [SECRET] },
+  );
   const result = await instance.handleWebhook(incoming, { rest: "" });
   return {
     status: result.response.status,
@@ -101,15 +106,23 @@ describe("a delivery", () => {
       body: { data: { error: { issue_id: "1170820242", project: "1" } } },
     });
     expect(
-      await first({ action: "triggered", data: { event, triggered_rule: "Very Important Alert!" } }, "event_alert"),
+      await first(
+        { action: "triggered", data: { event, triggered_rule: "Very Important Alert!" } },
+        "event_alert",
+      ),
     ).toMatchObject({ event: "event_alert.triggered", target: "issue:1170820242" });
     expect(
       await first(
-        { action: "critical", data: { metric_alert: { id: "4", alert_rule: { id: 7, name: "Too many errors" } } } },
+        {
+          action: "critical",
+          data: { metric_alert: { id: "4", alert_rule: { id: 7, name: "Too many errors" } } },
+        },
         "metric_alert",
       ),
     ).toMatchObject({ event: "metric_alert.critical", target: "alert_rule:7" });
-    expect((await handle(request(JSON.stringify({ action: "created", data: {} })))).status).toBe(400);
+    expect((await handle(request(JSON.stringify({ action: "created", data: {} })))).status).toBe(
+      400,
+    );
   });
 
   it("is refused without a signature, with a wrong one, and with one of another secret", async () => {

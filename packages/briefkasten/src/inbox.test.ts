@@ -1,7 +1,7 @@
-import { describe, expect, expectTypeOf, it } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import type { BriefkastenEvent } from "./events";
 import { connect } from "./inbox";
-import { encodeWs } from "./protocol";
+import { decodeClientMessage, encodeWs } from "./protocol";
 import type { acmeEvents } from "./test/sdk";
 import { messageInbox, type StreamSocket } from "./stream-client";
 
@@ -73,6 +73,8 @@ function until(check: () => boolean): Promise<void> {
     poll();
   });
 }
+
+const deliveryInfo = (id: string) => ({ id, attempt: 1, leaseMs: 30_000 });
 
 describe("connect()", () => {
   it("runs the matching handlers in order, and resumes after the last event once the connection drops", async () => {
@@ -159,6 +161,24 @@ describe("connect()", () => {
     expect(warned).toEqual(["briefkasten: the gateway ended the stream: the tenant was deleted"]);
   });
 
+  it("names its instance by BRIEFKASTEN_INSTANCE, unless it is given one", async () => {
+    vi.stubEnv("BRIEFKASTEN_INSTANCE", "worker-1");
+    const named = gateway([]);
+    const fromEnv = connect({ url: "https://inbox.example", token: "t", connect: named.connect });
+    const given = gateway([]);
+    const chosen = connect({
+      url: "https://inbox.example",
+      token: "t",
+      instance: "worker-2",
+      connect: given.connect,
+    });
+    await until(() => named.opened.length === 1 && given.opened.length === 1);
+    await fromEnv.close();
+    await chosen.close();
+    expect(new URL(named.opened[0] ?? "").searchParams.get("instance")).toBe("worker-1");
+    expect(new URL(given.opened[0] ?? "").searchParams.get("instance")).toBe("worker-2");
+  });
+
   it("closes when its signal aborts", async () => {
     const server = gateway([]);
     const controller = new AbortController();
@@ -172,5 +192,147 @@ describe("connect()", () => {
     controller.abort();
     await inbox.close();
     expect(server.opened).toHaveLength(1);
+  });
+});
+
+describe("connect with receipts", () => {
+  it("answers done for a handler that returns, failed for one that throws, and by hand once told", async () => {
+    const sent: string[] = [];
+    const waiting = messageInbox();
+    for (const [id, name] of [
+      ["e1", "order.created"],
+      ["e2", "order.failed"],
+      ["e3", "order.manual"],
+    ] as const) {
+      waiting.push(
+        encodeWs({ kind: "event", event: event(id, name), delivery: deliveryInfo(`dl_${id}`) }),
+      );
+    }
+    const inbox = connect({
+      url: "https://gw",
+      token: "bk_sub_x",
+      receipts: true,
+      instance: "box",
+      prefetch: 2,
+      concurrency: 2,
+      maxRunMs: 60_000,
+      redactError: (error) => ({ message: `redacted: ${String(error)}` }),
+      connect: () =>
+        Promise.resolve({
+          send: (text) => {
+            sent.push(text);
+          },
+          close: () => {
+            waiting.end();
+          },
+          messages: waiting.messages,
+          closeCode: waiting.closeCode,
+        }),
+    });
+    const handled: string[] = [];
+    const errors: unknown[] = [];
+    inbox.on("error", (error) => errors.push(error));
+    inbox.on("shop:order.*", (each, context) => {
+      handled.push(each.id);
+      if (each.event === "order.failed") {
+        throw new Error("boom");
+      }
+      if (each.event === "order.manual") {
+        expect(context.delivery?.id).toBe("dl_e3");
+        context.nack({ retryIn: 60 });
+        context.ack();
+      }
+    });
+    await until(() => handled.length === 3);
+    await inbox.close();
+    const receipts = sent.flatMap((text) => {
+      const message = decodeClientMessage(text);
+      return message?.type === "receipts" ? message.receipts : [];
+    });
+    expect(receipts.map((each) => [each.delivery, each.outcome])).toEqual([
+      ["dl_e1", "done"],
+      ["dl_e2", "failed"],
+      ["dl_e3", "failed"],
+    ]);
+    expect(errors.length).toBe(1);
+  });
+
+  it("on close, waits for a running handler and sends its receipt before it closes", async () => {
+    const sent: string[] = [];
+    let closedAt = -1;
+    const waiting = messageInbox();
+    waiting.push(encodeWs({ kind: "event", event: event("e1"), delivery: deliveryInfo("dl_e1") }));
+    const inbox = connect({
+      url: "https://gw",
+      token: "bk_sub_x",
+      receipts: true,
+      connect: () =>
+        Promise.resolve({
+          send: (text) => {
+            sent.push(text);
+          },
+          close: () => {
+            closedAt = sent.length;
+            waiting.end();
+          },
+          messages: waiting.messages,
+          closeCode: waiting.closeCode,
+        }),
+    });
+    let finish: (() => void) | undefined;
+    let aborted: boolean | undefined;
+    inbox.on("shop:order.created", async (_event, context) => {
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      aborted = context.signal.aborted;
+    });
+    await until(() => finish !== undefined);
+    const closed = inbox.close();
+    // The handler still runs: the connection stays open for its receipt.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(closedAt).toBe(-1);
+    finish?.();
+    await closed;
+    expect(aborted).toBe(false);
+    const receipts = sent.flatMap((text) => {
+      const message = decodeClientMessage(text);
+      return message?.type === "receipts" ? message.receipts : [];
+    });
+    expect(receipts.map((each) => [each.delivery, each.outcome])).toEqual([["dl_e1", "done"]]);
+    expect(closedAt).toBe(sent.length);
+  });
+
+  it("on close, stops waiting for a handler after drainMs, and tells it to stop", async () => {
+    const waiting = messageInbox();
+    waiting.push(encodeWs({ kind: "event", event: event("e1"), delivery: deliveryInfo("dl_e1") }));
+    let closed = false;
+    const inbox = connect({
+      url: "https://gw",
+      token: "bk_sub_x",
+      receipts: true,
+      drainMs: 10,
+      connect: () =>
+        Promise.resolve({
+          send: () => undefined,
+          close: () => {
+            closed = true;
+            waiting.end();
+          },
+          messages: waiting.messages,
+          closeCode: waiting.closeCode,
+        }),
+    });
+    let started = false;
+    inbox.on("shop:order.created", async (_event, context) => {
+      started = true;
+      // Runs until it is told to stop.
+      await new Promise<void>((resolve) => {
+        context.signal.addEventListener("abort", () => resolve());
+      });
+    });
+    await until(() => started);
+    await inbox.close();
+    expect(closed).toBe(true);
   });
 });

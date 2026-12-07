@@ -21,8 +21,7 @@ export const posthogPreset = definePreset({
   id: "posthog",
   name: "PostHog",
   category: "monitoring",
-  description:
-    "Error-tracking alerts from PostHog.",
+  description: "Error-tracking alerts from PostHog.",
   verification:
     "PostHog signs each delivery the Standard Webhooks way (`webhook-signature`), keyed with the source's secret; the timestamp must be within five minutes.",
   docs: "https://posthog.com/docs/cdp/destinations/webhook",
@@ -38,11 +37,18 @@ export const posthogPreset = definePreset({
       scheme: "hmac",
       key: "whsec",
       encoding: "base64",
-      signature: { from: { header: "webhook-signature" }, format: { kind: "list", versionPrefix: "v1," } },
+      signature: {
+        from: { header: "webhook-signature" },
+        format: { kind: "list", versionPrefix: "v1," },
+      },
       signed: "{header:webhook-id}.{header:webhook-timestamp}.{body}",
       timestamp: { from: { header: "webhook-timestamp" } },
     },
-    event: { template: "{json:event}", default: "unknown", rename: { [`${EVENT_PREFIX}*`]: "error" } },
+    event: {
+      template: "{json:event}",
+      default: "unknown",
+      rename: { [`${EVENT_PREFIX}*`]: "error" },
+    },
     // An event with no action after the prefix is none of error tracking's.
     filter: { only: [`${EVENT_PREFIX}*`], ignore: [EVENT_PREFIX] },
     target: { template: "{json:project}.{json:issue}" },

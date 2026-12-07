@@ -16,6 +16,8 @@ describe("the test kit", () => {
   it("fakes the local gateway: valid answers, thrown errors, refused bad answers", async () => {
     const h = await harness();
     const local = await h.deps.openLocal("x");
+    // Unless a test says what it answers, it answers an empty object, which few operations accept.
+    await expect(local.caller.call("projects.list", {})).rejects.toThrow(/bad answer/);
     h.local.answer = () => ({ projects: [] });
     expect(await local.caller.call("projects.list", {})).toEqual({ projects: [] });
     h.local.answer = () => new Error("boom");

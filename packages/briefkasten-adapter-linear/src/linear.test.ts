@@ -152,7 +152,9 @@ describe("freshness", () => {
     const now = Date.now();
     expect((await handle(delivery({ timestamp: now - 1_000 }).request)).status).toBe(202);
     expect((await handle(delivery({ timestamp: now + 1_000 }).request)).status).toBe(202);
-    expect((await handle(delivery({ timestamp: now - WINDOW_MS - 1_000 }).request)).status).toBe(401);
+    expect((await handle(delivery({ timestamp: now - WINDOW_MS - 1_000 }).request)).status).toBe(
+      401,
+    );
   });
 });
 

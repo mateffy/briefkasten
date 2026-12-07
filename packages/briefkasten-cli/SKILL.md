@@ -250,9 +250,9 @@ For Linear, Sentry, PostHog and Nightwatch, ask the user to cause a real change,
 {"id":"evt_…","tenant":"t_…","project":"acme-shop","adapter":"github","source":"shop","target":"acme/shop:pull:42","event":"pull_request.closed","at":"2026-12-04T12:00:00.000Z","body":{…}}
 ```
 
-`body` is the provider's payload. `test` is `true` on samples. Events can arrive twice: the `id` never changes, so skip one you have already seen.
+`body` is the provider's payload. `test` is `true` on samples. With your sign-in or a default subscriber, an event can arrive twice (after a reconnect): the `id` never changes, so skip one you have already seen. How a subscriber with a delivery policy gets events is in [Delivery modes and receipts](#delivery-modes-and-receipts).
 
-Standard error has one JSON status line for each thing that happens: `{"type":"ready"}` once it is connected (from then on, nothing that arrives is missed), `{"type":"gap"}` when events were lost, `{"type":"error"}` when a connection failed (it tries again by itself), `{"type":"timeout"}` when `--timeout` ran out, and `{"type":"exec"}` after each `--exec` command. Standard output only has events.
+Standard error has one JSON status line for each thing that happens: `{"type":"ready"}` once it is connected (from then on, nothing that arrives for it is missed), `{"type":"gap"}` when events were lost, `{"type":"error"}` when a connection failed (it tries again by itself), `{"type":"timeout"}` when `--timeout` ran out, and `{"type":"exec"}` after each `--exec` command. Standard output only has events.
 
 ### Filters
 
@@ -281,11 +281,11 @@ The gateway filters, so only matching events travel.
 The other flags:
 
 - `--project acme-shop`: only that project's events.
-- `--since <time>`: start in the past, then go on live with no gap and no duplicate. It takes a duration back from now (`10m`, `2h`, `1d`), a time (`2026-12-04T12:00:00Z`), or an event id. The history keeps three days.
+- `--since <time>`: start in the past, then go on live with no gap and no duplicate. It takes a duration back from now (`10m`, `2h`, `1d`), a time (`2026-12-04T12:00:00Z`), or an event id. The history keeps three days. A subscriber in mode `one` ignores it: the gateway keeps its group's place.
 - `--once`: exit 0 after the first matching event. `--count 3`: after three.
 - `--timeout 30m`: exit 124 when it is still waiting after that long.
 - `--format text`: one line per event, for people. The default is JSON, which is what you want.
-- `--exec '<shell command>'`: run a command for each event instead of printing it, one event at a time. The command gets the event as JSON on standard input and in `BRIEFKASTEN_EVENT`, and in parts in `BRIEFKASTEN_EVENT_ID`, `BRIEFKASTEN_TYPE` (the event name), `BRIEFKASTEN_PROJECT`, `BRIEFKASTEN_ADAPTER`, `BRIEFKASTEN_SOURCE`, `BRIEFKASTEN_TARGET`, `BRIEFKASTEN_TENANT` and `BRIEFKASTEN_AT`.
+- `--exec '<shell command>'`: run a command for each event instead of printing it, one event at a time (with `--ack`, the exit code answers the event's receipt). The command gets the event as JSON on standard input and in `BRIEFKASTEN_EVENT`, and in parts in `BRIEFKASTEN_EVENT_ID`, `BRIEFKASTEN_TYPE` (the event name), `BRIEFKASTEN_PROJECT`, `BRIEFKASTEN_ADAPTER`, `BRIEFKASTEN_SOURCE`, `BRIEFKASTEN_TARGET`, `BRIEFKASTEN_TENANT` and `BRIEFKASTEN_AT`.
 
 `briefkasten commands --json` lists every command and flag of the CLI you have.
 
@@ -326,7 +326,7 @@ It is connected once `listen.log` has `{"type":"ready"}`. Read the new events wi
 kill "$(cat ~/.cache/briefkasten/listen.pid)"
 ```
 
-It stops cleanly on SIGTERM or SIGINT. A listener reconnects by itself after a dropped connection and resumes after the last event it saw.
+It stops cleanly on SIGTERM or SIGINT. A listener reconnects by itself after a dropped connection and resumes after the last event it saw (a subscriber in mode `one`: where its group left off).
 
 ### Forward to a local server
 
@@ -374,6 +374,22 @@ briefkasten route set --project acme-shop \
 
 A route's `match` takes globs for `source`, `event` and `target`; `to` names subscribers, by their token names.
 
+### Delivery modes and receipts
+
+A subscriber token has a delivery policy. The default, mode `all`, sends every event to every connection of the subscriber: at least once per connection, resumed with `--since`. Mode `one` makes the subscriber's instances competing consumers: each event goes to one of them (`round-robin`, `least-busy`, `random`, or `sticky` by a key such as `{target}`, which keeps one key on one instance and in order). Without receipts, mode `one` is at most once. With receipts, each event is a delivery with a lease: the client answers `done` or `failed`, a failure, a timeout or an instance gone for more than 10 seconds costs an attempt, and the event is retried with the backoff until it is a dead letter. That is at least once.
+
+```bash
+briefkasten token create --name workers --params '{"delivery":{"mode":"one","strategy":{"kind":"sticky","key":"{target}"},"prefetch":10,"receipts":{"timeoutSeconds":60,"attempts":5,"backoff":{"kind":"exponential","initialSeconds":10,"maxSeconds":900},"errors":true}}}' --json
+briefkasten token update <token id> --params '{"delivery":{"mode":"all","receipts":null}}'
+briefkasten listen --ack --instance web-1 --exec ./handle.sh   # exit 0: done; else failed, with the exit code and stderr's tail
+briefkasten run --ack --instance web-1                          # a briefkasten.config.ts's handlers, with receipts
+briefkasten subscriber status workers --json                    # instances, in flight, backlog, retries, failure rate
+briefkasten dead-letters list --subscriber workers
+briefkasten dead-letters replay evt_1,evt_2 --subscriber workers   # or --all; drop works the same
+```
+
+A subscriber with receipts refuses a client without `--ack` (`receipts_required`). `--instance` (default `BRIEFKASTEN_INSTANCE`) keeps an instance's sticky keys and its leases across a restart; `--prefetch` holds fewer events at once. Change a policy only when the user asks for it.
+
 ## 5. From code
 
 **Client**: an app connects out and receives events (`npm install briefkasten`):
@@ -394,7 +410,7 @@ inbox.on("shop:pull_request.closed", async (event) => {
 inbox.on("error", (error) => console.warn(error));
 ```
 
-In `connect` and `on`, a pattern is `source:event`, or the full address. The client reconnects by itself and resumes after the last event. To resume after a restart too, keep the last id: pass `since` with it, and `onEvent: (event) => save(event.id)`. Stop with `await inbox.close()`.
+In `connect` and `on`, a pattern is `source:event`, or the full address. The client reconnects by itself and resumes after the last event. To resume after a restart too (mode `all`), keep the last id: pass `since` with it, and `onEvent: (event) => save(event.id)`; a subscriber in mode `one` needs neither, the gateway keeps its place. With receipts, pass `receipts: true` (and `instance: process.env.BRIEFKASTEN_INSTANCE`): a handler that returns answers `done`, one that throws `failed`, and `context.ack()` / `context.nack({ retryIn })` answer by hand. Delivery is then at least once, so wrap work that must not run twice in `idempotent(event.id, store, run)` (`memoryIdempotency()`, `redisIdempotency(redis)`, `sqlIdempotency(query)`). Stop with `await inbox.close()`.
 
 **Embedded**: the app receives the webhooks itself at its own public URL, with no gateway:
 

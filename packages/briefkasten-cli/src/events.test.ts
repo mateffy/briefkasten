@@ -28,7 +28,7 @@ const SUMMARY = {
   verification: { ok: true, method: "github", reason: null },
   held: false,
   test: false,
-  deliveries: { delivered: 0, failed: 0, pending: 0 },
+  deliveries: { delivered: 0, done: 0, failed: 0, pending: 0, dead: 0 },
   latencyMs: null,
 };
 

@@ -1,9 +1,9 @@
 import { runCommand } from "citty";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { encodeWs, parseDocument } from "briefkasten";
+import { encodeWs } from "briefkasten";
 import { describe, expect, it } from "vitest";
-import { BEFORE_EVERYTHING, documentToken, listenCommand, TIMED_OUT } from "./listen-command";
+import { BEFORE_EVERYTHING, listenCommand, TIMED_OUT } from "./listen-command";
 import { harness, json, on, type Harness } from "./test-kit";
 
 const EVENT = {
@@ -33,7 +33,7 @@ function summary(id: string, at: string): Record<string, unknown> {
     verification: { ok: true, method: "none", reason: null },
     held: false,
     test: false,
-    deliveries: { delivered: 0, failed: 0, pending: 0 },
+    deliveries: { delivered: 0, done: 0, failed: 0, pending: 0, dead: 0 },
     latencyMs: null,
   };
 }
@@ -68,23 +68,10 @@ async function listen(h: Harness, rawArgs: string[]): Promise<void> {
   await runCommand(listenCommand(h.deps), { rawArgs });
 }
 
-function doc(tokens: unknown): ReturnType<typeof parseDocument> {
-  return parseDocument({ mode: "single", tokens }, "t");
-}
-
 /** The status lines on stderr, read as JSON. */
 function statuses(h: Harness): unknown[] {
   return h.io.err.map((line): unknown => JSON.parse(line));
 }
-
-describe("documentToken", () => {
-  it("is the one subscribe token given as a value", () => {
-    expect(documentToken(doc({ a: { scope: "subscribe", token: "x" } }))).toBe("x");
-    expect(documentToken(doc({ a: { scope: "subscribe", token: { $env: "X" } } }))).toBeUndefined();
-    expect(documentToken(doc({ a: { scope: "manage", token: "x" } }))).toBeUndefined();
-    expect(documentToken(parseDocument({ mode: "single" }, "t"))).toBeUndefined();
-  });
-});
 
 describe("listen", () => {
   it("streams over a WebSocket with --transport websocket", async () => {
@@ -317,5 +304,126 @@ describe("listen", () => {
     const h = await harness({ BRIEFKASTEN_URL: URL_A });
     await listen(h, []);
     expect(h.io.err).toEqual(["error: no token: pass --token, set BRIEFKASTEN_TOKEN, or sign in"]);
+  });
+
+  describe("with --ack", () => {
+    const HELLO = {
+      instance: "cli-1",
+      subscriber: "workers",
+      mode: "one" as const,
+      receipts: { timeoutMs: 30_000, errors: true, retryMs: 5000 },
+      prefetch: 1,
+    };
+    const DELIVERY = { id: "dl_1", attempt: 1, leaseMs: 30_000 };
+
+    /** A socket that says hello and hands one event with a delivery; keeps what the CLI sends. */
+    function socket(h: Harness): string[] {
+      const sent: string[] = [];
+      h.sockets.answers.push({
+        send: (text) => {
+          sent.push(text);
+        },
+        close: () => undefined,
+        messages: (async function* () {
+          yield encodeWs({ kind: "hello", hello: HELLO });
+          yield encodeWs({ kind: "event", event: EVENT, delivery: DELIVERY });
+        })(),
+        closeCode: () => undefined,
+      });
+      return sent;
+    }
+
+    it("acks a printed event before it stops, over a WebSocket by default, with its instance", async () => {
+      const h = await harness({
+        BRIEFKASTEN_URL: URL_A,
+        BRIEFKASTEN_TOKEN: "tok",
+        BRIEFKASTEN_INSTANCE: "cli-1",
+      });
+      const sent = socket(h);
+      await listen(h, ["--once", "--ack"]);
+      expect(h.io.out).toEqual([JSON.stringify(EVENT)]);
+      const url = new URL(h.sockets.opened[0]?.url ?? "");
+      expect([...url.searchParams]).toEqual([
+        ["instance", "cli-1"],
+        ["receipts", "1"],
+        ["prefetch", "1"],
+      ]);
+      expect(sent.filter((text) => text !== "ping").map((text) => JSON.parse(text))).toEqual([
+        {
+          type: "receipts",
+          receipts: [{ delivery: "dl_1", outcome: "done", durationMs: expect.any(Number) }],
+        },
+      ]);
+    });
+
+    it("lets the gateway name the instance when BRIEFKASTEN_INSTANCE is empty", async () => {
+      const h = await harness({
+        BRIEFKASTEN_URL: URL_A,
+        BRIEFKASTEN_TOKEN: "tok",
+        BRIEFKASTEN_INSTANCE: "",
+      });
+      socket(h);
+      await listen(h, ["--once", "--ack"]);
+      const url = new URL(h.sockets.opened[0]?.url ?? "");
+      expect(url.searchParams.has("instance")).toBe(false);
+    });
+
+    it("fails an event whose command exits non-zero, with the exit code and stderr's tail", async () => {
+      const h = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+      const sent = socket(h);
+      await listen(h, [
+        "--once",
+        "--ack",
+        "--instance",
+        "box",
+        "--prefetch",
+        "3",
+        "--exec",
+        "echo broke >&2; exit 3",
+      ]);
+      const url = new URL(h.sockets.opened[0]?.url ?? "");
+      expect(url.searchParams.get("instance")).toBe("box");
+      expect(url.searchParams.get("prefetch")).toBe("3");
+      const [receipts] = sent.filter((text) => text !== "ping").map((text) => JSON.parse(text));
+      expect(receipts).toEqual({
+        type: "receipts",
+        receipts: [
+          {
+            delivery: "dl_1",
+            outcome: "failed",
+            durationMs: expect.any(Number),
+            error: { message: "exit 3", type: "exit", stack: "broke\n" },
+          },
+        ],
+      });
+      const ok = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+      const acked = socket(ok);
+      await listen(ok, ["--once", "--ack", "--exec", "true"]);
+      expect(
+        acked.filter((text) => text !== "ping").map((text) => JSON.parse(text).receipts[0].outcome),
+      ).toEqual(["done"]);
+    });
+
+    it("ends for good when the subscriber needs receipts and the listener sends none", async () => {
+      const h = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+      h.routes.push(
+        on("GET", "/api/v1/stream", () =>
+          json(
+            {
+              error: {
+                code: "receipts_required",
+                message:
+                  "subscriber workers uses delivery receipts: connect with the SDK, or with `briefkasten listen --ack`",
+              },
+            },
+            400,
+          ),
+        ),
+      );
+      await listen(h, ["--once"]);
+      expect(h.io.err.at(-1)).toBe(
+        "error: subscriber workers uses delivery receipts: connect with the SDK, or with `briefkasten listen --ack`",
+      );
+    });
   });
 });

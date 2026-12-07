@@ -26,6 +26,7 @@ describe("Budget", () => {
       project: "p",
       source: "s",
       event: "e",
+      subscriber: "",
       counts: { events: 2 },
     });
     await events.meter({
@@ -34,6 +35,7 @@ describe("Budget", () => {
       project: "p",
       source: "s",
       event: "e",
+      subscriber: "",
       counts: { events: 9 },
     });
     const budget = new Budget(events, () => clock.now);

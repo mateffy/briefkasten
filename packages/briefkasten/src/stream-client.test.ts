@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BriefkastenEvent } from "./events";
-import { encodeSse, encodeWs, type StreamItem } from "./protocol";
+import { encodeSse, encodeWs, type ClientMessage, type StreamItem } from "./protocol";
 import { BriefkastenError } from "./errors";
 import {
+  jittered,
   streamItems,
   webSocketConnector,
   webSocketUrl,
@@ -46,7 +47,9 @@ async function take(options: StreamOptions, count: number): Promise<StreamItem[]
 }
 
 function ids(items: readonly StreamItem[]): string[] {
-  return items.map((item) => (item.kind === "event" ? item.event.id : `gap:${item.since}`));
+  return items.map((item) =>
+    item.kind === "event" ? item.event.id : item.kind === "gap" ? `gap:${item.since}` : item.kind,
+  );
 }
 
 /** A fetch that answers each request with the next answer, and remembers the requests. */
@@ -96,6 +99,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
+
+const refusal = (): Promise<Response> =>
+  Promise.resolve(
+    new Response(
+      JSON.stringify({ error: { code: "receipts_required", message: "connect with the SDK" } }),
+      {
+        status: 400,
+      },
+    ),
+  );
 
 describe("streamItems over SSE", () => {
   it("yields events and gaps, and resumes after the last event with Last-Event-ID", async () => {
@@ -153,11 +166,13 @@ describe("streamItems over SSE", () => {
       },
       delayMs: 10,
       maxDelayMs: 25,
+      // The least jitter: each pause is half its backoff.
+      random: () => 0,
       onError: (error) => errors.push(error),
     };
     expect(ids(await take(options, 2))).toEqual(["e1", "e2"]);
     expect(gateway.seen[0]?.headers.get("authorization")).toBeNull();
-    expect(pauses).toEqual([10, 20, 25, 10, 10]);
+    expect(pauses).toEqual([5, 10, 12.5, 5, 5]);
     expect(errors).toMatchObject([
       { code: "bad_request", status: 503 },
       { message: "down" },
@@ -445,6 +460,14 @@ describe("streamItems over a WebSocket", () => {
   });
 });
 
+describe("jittered", () => {
+  it("pauses from half the backoff to all of it, by the random number", () => {
+    expect(jittered(1000, () => 0)).toBe(500);
+    expect(jittered(1000, () => 0.5)).toBe(750);
+    expect(jittered(1000, () => 0.999)).toBeCloseTo(999.5);
+  });
+});
+
 describe("webSocketUrl", () => {
   it("turns http into ws and https into wss, resuming after since", () => {
     expect(webSocketUrl("http://gw/s", undefined)).toBe("ws://gw/s");
@@ -527,5 +550,141 @@ describe("webSocketConnector", () => {
     const opening = connect("ws://gw/s", []);
     FakeWebSocket.made[0]?.emit("error");
     await expect(opening).rejects.toThrow("the WebSocket to ws://gw/s did not open");
+  });
+});
+
+describe("streamItems with delivery receipts", () => {
+  const hello = {
+    instance: "i_named",
+    subscriber: "workers",
+    mode: "one" as const,
+    receipts: { timeoutMs: 30_000, errors: true, retryMs: 1000 },
+    prefetch: 3,
+  };
+  const delivery = { id: "dl_1", attempt: 1, leaseMs: 30_000 };
+
+  it("declares the instance, receipts and prefetch, sends upstream on the socket, and keeps the named instance", async () => {
+    const sent: string[] = [];
+    const urls: string[] = [];
+    const senders: unknown[] = [];
+    const items = await take(
+      {
+        url: "http://gw/api/v1/stream",
+        transport: "websocket",
+        receipts: true,
+        prefetch: 3,
+        sleep: noSleep,
+        connect: (url) => {
+          urls.push(url);
+          return Promise.resolve(
+            socket(
+              urls.length === 1
+                ? [encodeWs({ kind: "hello", hello })]
+                : [encodeWs({ kind: "event", event: event("e1"), delivery })],
+              sent,
+            ),
+          );
+        },
+        onSender: (send) => {
+          senders.push(send);
+          void send?.({
+            type: "receipts",
+            receipts: [{ delivery: "dl_0", outcome: "done", durationMs: 1 }],
+          });
+        },
+      },
+      2,
+    );
+    expect(items.map((item) => item.kind)).toEqual(["hello", "event"]);
+    expect(new URL(urls[0] ?? "").search).toBe("?receipts=1&prefetch=3");
+    expect(new URL(urls[1] ?? "").searchParams.get("instance")).toBe("i_named");
+    expect(sent.filter((text) => text !== "ping").map((text) => JSON.parse(text).type)).toEqual([
+      "receipts",
+      "receipts",
+    ]);
+    expect(senders.filter((each) => each === undefined).length).toBe(2);
+  });
+
+  it("posts receipts over SSE once the hello names the instance, and at once when it has one", async () => {
+    const posted: Request[] = [];
+    const gateway = (request: Request): Promise<Response> => {
+      if (request.method === "POST") {
+        posted.push(request);
+        return Promise.resolve(new Response(null, { status: posted.length === 1 ? 204 : 400 }));
+      }
+      return Promise.resolve(
+        sse([
+          { kind: "hello", hello },
+          { kind: "event", event: event("e1"), delivery },
+        ]),
+      );
+    };
+    const sends: ((message: ClientMessage) => Promise<void>)[] = [];
+    await take(
+      {
+        url: "http://gw/t/acme/stream?project=x",
+        receipts: true,
+        fetch: gateway,
+        onSender: (send) => {
+          if (send !== undefined) {
+            sends.push(send);
+          }
+        },
+      },
+      2,
+    );
+    await take(
+      {
+        url: "http://gw/t/acme/stream",
+        receipts: true,
+        instance: "mine",
+        fetch: gateway,
+        onSender: (send) => {
+          if (send !== undefined) {
+            sends.push(send);
+          }
+        },
+      },
+      1,
+    );
+    const receipts: ClientMessage = {
+      type: "receipts",
+      receipts: [{ delivery: "dl_1", outcome: "done", durationMs: 1 }],
+    };
+    await sends[0]?.(receipts);
+    await expect(sends[1]?.(receipts)).rejects.toThrow(BriefkastenError);
+    expect(posted.map((request) => request.url)).toEqual([
+      "http://gw/t/acme/stream/receipts",
+      "http://gw/t/acme/stream/receipts",
+    ]);
+    expect(await posted[0]?.json()).toEqual({ instance: "i_named", messages: [receipts] });
+    expect(await posted[1]?.json()).toMatchObject({ instance: "mine" });
+  });
+
+  it("ends for good when the gateway wants receipts and the client does not send them", async () => {
+    await expect(take({ url: "http://gw/s", fetch: answers([refusal]).fetch }, 1)).rejects.toThrow(
+      "connect with the SDK",
+    );
+    await expect(
+      take(
+        {
+          url: "http://gw/s",
+          transport: "websocket",
+          connect: refuse,
+          fetch: answers([refusal]).fetch,
+        },
+        1,
+      ),
+    ).rejects.toThrow("connect with the SDK");
+    await expect(
+      take(
+        {
+          url: "http://gw/s",
+          transport: "websocket",
+          connect: () => Promise.resolve(socket([], [], { count: 0 }, 4400)),
+        },
+        1,
+      ),
+    ).rejects.toThrow("the subscriber uses delivery receipts");
   });
 });

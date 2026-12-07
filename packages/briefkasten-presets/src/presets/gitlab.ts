@@ -11,10 +11,8 @@ export const gitlab = presetAdapter(
     id: "gitlab",
     name: "GitLab",
     category: "code",
-    description:
-      "Pushes, merge requests, issues and pipelines from a GitLab project or group.",
-    verification:
-      "GitLab sends the source's secret token as it is, in `X-Gitlab-Token`.",
+    description: "Pushes, merge requests, issues and pipelines from a GitLab project or group.",
+    verification: "GitLab sends the source's secret token as it is, in `X-Gitlab-Token`.",
     docs: "https://docs.gitlab.com/user/project/integrations/webhooks/",
     setup: [
       "Project or group Settings → Webhooks → Add new webhook, the hook URL as its URL",
@@ -37,7 +35,17 @@ export const gitlab = presetAdapter(
       dedupe: { id: "{header:x-gitlab-event-uuid}" },
       respond: { accepted: { status: 200 } },
     },
-    events: eventTable(["push", "tag_push", "merge_request", "issue", "note", "pipeline", "build", "deployment", "release"]),
+    events: eventTable([
+      "push",
+      "tag_push",
+      "merge_request",
+      "issue",
+      "note",
+      "pipeline",
+      "build",
+      "deployment",
+      "release",
+    ]),
     targetDescription: "a project, or one of its merge requests: acme/shop:mr:42",
     fixtures: [
       {
@@ -49,7 +57,12 @@ export const gitlab = presetAdapter(
           event_type: "merge_request",
           user: { username: "ada" },
           project: { id: 15, path_with_namespace: "acme/shop" },
-          object_attributes: { iid: 42, title: "Fix the letterbox", action: "open", state: "opened" },
+          object_attributes: {
+            iid: 42,
+            title: "Fix the letterbox",
+            action: "open",
+            state: "opened",
+          },
         },
         expect: { event: "merge_request.open", target: "acme/shop:mr:42", dedupe: "evt-mr-1" },
       },

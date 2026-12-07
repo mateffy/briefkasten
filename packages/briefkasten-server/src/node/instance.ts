@@ -29,6 +29,7 @@ import { configDirectory, configFile, documentConfigSource } from "./config-file
 import { fileSecrets } from "./secrets";
 import { serveNode, toRequest, type RunningServer } from "./serve";
 import { smtpMailer } from "./smtp";
+import type { DeliveryStore } from "../delivery/store";
 import { sqliteStores } from "./sqlite";
 import { acceptWebSocket, rejectUpgrade } from "./websocket";
 
@@ -86,10 +87,15 @@ export function mailerOf(
 function storesOf(
   settings: Settings,
   base: string,
-): { readonly store: EventStore; readonly kv: KeyValueStore; close(): void } {
+): {
+  readonly store: EventStore;
+  readonly kv: KeyValueStore;
+  readonly delivery: DeliveryStore;
+  close(): void;
+} {
   if (settings.store.kind === "memory") {
-    const { events, kv } = memoryStores();
-    return { store: events, kv, close: () => undefined };
+    const { events, kv, delivery } = memoryStores();
+    return { store: events, kv, delivery, close: () => undefined };
   }
   const path = isAbsolute(settings.store.path)
     ? settings.store.path
@@ -98,6 +104,7 @@ function storesOf(
   return {
     store: stores.events,
     kv: stores.kv,
+    delivery: stores.delivery,
     close: () => {
       stores.close();
     },
@@ -155,6 +162,7 @@ export async function openInstance(options: InstanceOptions): Promise<OpenInstan
     config,
     store: stores.store,
     kv: stores.kv,
+    delivery: stores.delivery,
     adapters: nodeAdapterRegistry({
       known: await file.adapters(),
       from: [base, ...(options.adapterDirs ?? []), import.meta.dirname],
@@ -247,6 +255,8 @@ async function stream(
   peer.onMessage((text) => {
     if (text === WS_PING) {
       peer.send(WS_PONG);
+    } else {
+      void session.receive(text);
     }
   });
   peer.onClose(() => {

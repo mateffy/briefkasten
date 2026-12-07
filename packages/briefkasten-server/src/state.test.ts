@@ -17,8 +17,18 @@ async function state(hookPath?: string) {
     await memoryConfig(settings, [
       tenant("default", {
         projects: {
-          web: { sources: { hook: { adapter: "echo", options: {}, secrets: [{ value: "a", expiresAt: null }] } }, routes: [] },
-          api: { sources: { other: { adapter: "echo", options: {}, secrets: [{ value: "b", expiresAt: null }] } }, routes: [] },
+          web: {
+            sources: {
+              hook: { adapter: "echo", options: {}, secrets: [{ value: "a", expiresAt: null }] },
+            },
+            routes: [],
+          },
+          api: {
+            sources: {
+              other: { adapter: "echo", options: {}, secrets: [{ value: "b", expiresAt: null }] },
+            },
+            routes: [],
+          },
         },
         tokens: {
           watcher: await tokenFor("sub", "subscribe"),

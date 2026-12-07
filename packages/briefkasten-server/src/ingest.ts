@@ -14,6 +14,7 @@ import {
   type StoredEvent,
   type Verification,
 } from "briefkasten";
+import type { DeliveryDriver } from "./delivery/driver";
 import type { Budget, RateLimiter } from "./limits";
 import { findSource, type GatewayState, type Instances, type SourceRef } from "./state";
 import type { Fanout } from "./stream";
@@ -37,6 +38,8 @@ export interface IngestDeps {
   /** Where the delivery ids seen are kept for their de-duplication window. */
   readonly kv: KeyValueStore;
   readonly fanout: Fanout;
+  /** Hands an event to the subscribers in mode `one` or with receipts. */
+  readonly driver: DeliveryDriver;
   readonly limiter: RateLimiter;
   readonly budget: Budget;
   readonly runtime: Runtime;
@@ -76,6 +79,7 @@ export class Ingest {
       project: ref.project,
       source: ref.name,
       event,
+      subscriber: "",
       counts,
     });
   }
@@ -150,6 +154,7 @@ export class Ingest {
     await this.deps.budget.add(event.tenant, 1);
     if (!event.held) {
       this.deps.fanout.publish(event);
+      await this.deps.driver.offer(event);
     }
   }
 

@@ -87,6 +87,33 @@ async function hooksStub(
   };
 }
 
+/** A GitHub API that answers its requests, in order, with these statuses and raw bodies. */
+async function scriptedStub(
+  replies: readonly { readonly status: number; readonly body: string }[],
+): Promise<HooksStub> {
+  const requests: StubRequest[] = [];
+  const server = createServer(async (message, response) => {
+    const body = await readBody(message);
+    const reply = replies[requests.length] ?? { status: 404, body: "" };
+    requests.push({ method: message.method ?? "", path: message.url ?? "", body });
+    response.writeHead(reply.status);
+    response.end(reply.body);
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, () => resolve());
+  });
+  const address = server.address();
+  const port = typeof address === "object" && address !== null ? address.port : undefined;
+  return {
+    base: `http://127.0.0.1:${port}`,
+    requests,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      }),
+  };
+}
+
 function input(
   apiUrl: string,
   overrides: Partial<RegisterWebhooksInput> = {},
@@ -274,5 +301,57 @@ describe("registerWebhooks", () => {
     } finally {
       await stub.close();
     }
+  });
+
+  it("repairs an inactive hook, and leaves a hook to repair alone when it has no id", async () => {
+    const url = CONTEXT.hookUrl;
+    const stub = await scriptedStub([
+      { status: 200, body: JSON.stringify([{ id: 7, active: false, config: { url } }]) },
+      { status: 204, body: "" },
+      { status: 200, body: JSON.stringify([{ active: true, events: "push", config: { url } }]) },
+    ]);
+    try {
+      await registerWebhooks(input(stub.base, { repos: ["octo/app", "octo/other"] }), CONTEXT);
+      expect(stub.requests.map((each) => `${each.method} ${each.path}`)).toEqual([
+        "GET /repos/octo/app/hooks",
+        "PATCH /repos/octo/app/hooks/7",
+        "GET /repos/octo/other/hooks",
+      ]);
+    } finally {
+      await stub.close();
+    }
+  });
+
+  it("takes an answer that is no list as no hooks, and a created hook's answer that is not JSON", async () => {
+    const stub = await scriptedStub([
+      { status: 200, body: "{}" },
+      { status: 201, body: "created" },
+    ]);
+    try {
+      await registerWebhooks(input(stub.base, { repos: ["octo/app"] }), CONTEXT);
+      expect(stub.requests.map((each) => each.method)).toEqual(["GET", "POST"]);
+    } finally {
+      await stub.close();
+    }
+  });
+
+  it("names the status of an error that has no message", async () => {
+    const stub = await scriptedStub([{ status: 500, body: "" }]);
+    try {
+      await expect(
+        registerWebhooks(input(stub.base, { repos: ["octo/app"] }), CONTEXT),
+      ).rejects.toThrow("GET /repos/octo/app/hooks: HTTP 500 (500)");
+    } finally {
+      await stub.close();
+    }
+  });
+
+  it("needs no API URL when it has no repositories", async () => {
+    await expect(
+      registerWebhooks(
+        { tokenFor: () => Promise.resolve(TOKEN), webhookSecret: SECRET, eventsTable: TABLE },
+        CONTEXT,
+      ),
+    ).resolves.toBeUndefined();
   });
 });

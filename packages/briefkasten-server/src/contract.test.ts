@@ -21,10 +21,11 @@ const TestAnswer = z.object({ event: z.object({ id: z.string() }) });
 
 const FIXTURE = join(import.meta.dirname, "contract", "data-plane.fixture.json");
 /** The fixture's content (canonical JSON), the same in briefkasten cloud's copy and its test. */
-const FIXTURE_SHA256 = "b2e0d19f8a3a9592ef21c9c3f6434a0a96a157a5b28af56ba07e981b721f815d";
+const FIXTURE_SHA256 = "e79057098949527c689c2817acd46ace977de99527d114bcc2ab0c12da07edb0";
 const TENANT = "t_hyc93ahxacw4";
 const ADMIN_TOKEN = "admin-token";
 const SUBSCRIBER_TOKEN = "bk_sub_0123456789abcdefghijABCDEFGHIJ0123456789";
+const WORKERS_TOKEN = "bk_sub_workers6789abcdefghijABCDEFGHIJ0123456789";
 /** A key for this test only: the private half is here so either side can sign the fixture again. */
 const TEST_SIGNING_KEY = "MC4CAQAwBQYDK2VwBCIEIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f";
 
@@ -71,7 +72,7 @@ async function signer(): Promise<{
 
 async function desired(version: number, status: "active" | "suspended"): Promise<DesiredConfig> {
   return {
-    schema: 2,
+    schema: 3,
     tenant: TENANT,
     version,
     issuedAt: "2026-12-03T09:00:00.000Z",
@@ -83,12 +84,20 @@ async function desired(version: number, status: "active" | "suspended"): Promise
       sources: 20,
       subscribers: 10,
       ratePerSourcePerMinute: 600,
+      delivery: { modes: ["all", "one"], receipts: true, maxInstances: 10, maxInFlight: 100 },
     },
     projects: [
       {
         name: "acme-shop",
-        sources: [{ name: "ci", adapter: "generic", options: {}, secrets: [{ value: "whsec_contract-secret", expiresAt: null }] }],
-        routes: [{ match: { source: "ci" }, to: ["my-server"] }],
+        sources: [
+          {
+            name: "ci",
+            adapter: "generic",
+            options: {},
+            secrets: [{ value: "whsec_contract-secret", expiresAt: null }],
+          },
+        ],
+        routes: [{ match: { source: "ci" }, to: ["my-server", "workers"] }],
       },
     ],
     subscribers: [
@@ -98,6 +107,26 @@ async function desired(version: number, status: "active" | "suspended"): Promise
         project: "acme-shop",
         tokenSha256: await sha256Hex(SUBSCRIBER_TOKEN),
         filters: [],
+        // The default: every connection gets every event, nothing more on the wire.
+        delivery: { mode: "all", receipts: null },
+      },
+      {
+        id: "sub_w0rk3rs0000000000",
+        name: "workers",
+        project: null,
+        tokenSha256: await sha256Hex(WORKERS_TOKEN),
+        filters: [],
+        delivery: {
+          mode: "one",
+          strategy: { kind: "sticky", key: "{target}" },
+          prefetch: 10,
+          receipts: {
+            timeoutSeconds: 60,
+            attempts: 5,
+            backoff: { kind: "exponential", initialSeconds: 10, maxSeconds: 900 },
+            errors: true,
+          },
+        },
       },
     ],
   };
@@ -180,6 +209,40 @@ async function requests(): Promise<Omit<Exchange, "response">[]> {
       },
     },
     {
+      name: "deliveryStatus",
+      request: { method: "GET", path: "/api/v1/subscribers/workers/status", tenant: TENANT },
+    },
+    {
+      name: "deliveryStatus.missing",
+      request: { method: "GET", path: "/api/v1/subscribers/nobody/status", tenant: TENANT },
+    },
+    {
+      name: "deadLetters",
+      request: {
+        method: "GET",
+        path: "/api/v1/dead-letters?subscriber=workers&limit=50",
+        tenant: TENANT,
+      },
+    },
+    {
+      name: "replayDeadLetters",
+      request: {
+        method: "POST",
+        path: "/api/v1/dead-letters/replay",
+        tenant: TENANT,
+        body: { subscriber: "workers", all: true },
+      },
+    },
+    {
+      name: "dropDeadLetters",
+      request: {
+        method: "POST",
+        path: "/api/v1/dead-letters/drop",
+        tenant: TENANT,
+        body: { subscriber: "workers", ids: ["nope"] },
+      },
+    },
+    {
       name: "stream",
       request: {
         method: "GET",
@@ -193,6 +256,14 @@ async function requests(): Promise<Omit<Exchange, "response">[]> {
       request: {
         method: "GET",
         path: `/api/v1/tenants/usage?from=2026-12-01T00%3A00%3A00.000Z&to=2026-12-04T00%3A00%3A00.000Z&by=day%2Csource&tenant=${TENANT}`,
+        tenant: null,
+      },
+    },
+    {
+      name: "usage.subscriber",
+      request: {
+        method: "GET",
+        path: `/api/v1/tenants/usage?from=2026-12-01T00%3A00%3A00.000Z&to=2026-12-04T00%3A00%3A00.000Z&by=hour%2Csubscriber&tenant=${TENANT}`,
         tenant: null,
       },
     },
@@ -332,5 +403,45 @@ describe("the data plane's contract with a control plane", () => {
     expect(stream.status).toBe(200);
     expect(stream.headers.get("content-type")).toContain("text/event-stream");
     await stream.body?.cancel();
+  });
+
+  it("sends a default subscriber the stream byte for byte as recorded: no hello, no delivery", async () => {
+    const fixture: Fixture = JSON.parse(await readFile(FIXTURE, "utf8"));
+    const world = await multi({
+      document: { controlPlane: { keys: fixture.verifyKeys } },
+      tenants: [],
+      adapters: [generic],
+    });
+    const put = fixture.exchanges.find((each) => each.name === "putConfig");
+    await world.http("PUT", put?.request.path ?? "", {
+      token: ADMIN_TOKEN,
+      body: put?.request.body,
+    });
+    const test = fixture.exchanges.find((each) => each.name === "testEvent");
+    await world.http("POST", test?.request.path ?? "", {
+      token: ADMIN_TOKEN,
+      tenant: TENANT,
+      body: test?.request.body,
+    });
+    await world.gateway.publicFetch(
+      new Request(fixture.hookUrl, {
+        method: "POST",
+        headers: {
+          authorization: "Bearer whsec_contract-secret",
+          "x-briefkasten-event": "deploy.finished",
+          "x-briefkasten-target": "acme/shop:production",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ status: "succeeded" }),
+      }),
+    );
+    const recorded = fixture.exchanges.find((each) => each.name === "stream");
+    const since = new URL(`https://x${recorded?.request.path ?? ""}`).searchParams.get("since");
+    const stream = await world.gateway.publicFetch(
+      new Request(`${fixture.streamUrl}?since=${since ?? ""}&project=acme-shop`, {
+        headers: { authorization: `Bearer ${SUBSCRIBER_TOKEN}` },
+      }),
+    );
+    expect(await firstFrame(stream)).toBe(recorded?.response.body);
   });
 });

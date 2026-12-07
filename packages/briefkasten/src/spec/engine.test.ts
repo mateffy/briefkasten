@@ -36,7 +36,12 @@ async function run(
   instance: SpecInstance,
   request: Request,
   rest = "",
-): Promise<{ readonly status: number; readonly text: string; readonly events: unknown; readonly type: string | null }> {
+): Promise<{
+  readonly status: number;
+  readonly text: string;
+  readonly events: unknown;
+  readonly type: string | null;
+}> {
   const result = await instance.handleWebhook(request, { rest });
   return {
     status: result.response.status,
@@ -80,7 +85,11 @@ async function slack(body: string, at = NOW): Promise<Request> {
 
 describe("the generic defaults", () => {
   it("take a bearer token, the event and target from headers, and answer 202", async () => {
-    const result = await run(engine({}), post('{"a":1}', { "x-briefkasten-event": "deploy" }), "/ci/run/");
+    const result = await run(
+      engine({}),
+      post('{"a":1}', { "x-briefkasten-event": "deploy" }),
+      "/ci/run/",
+    );
     expect(result).toEqual({
       status: 202,
       text: '{"accepted":true}',
@@ -99,11 +108,20 @@ describe("the generic defaults", () => {
   });
 });
 
+/** A subscription check's URL with this verify token. */
+const url = (token: string): string =>
+  `https://hooks.example/x?hub.mode=subscribe&hub.verify_token=${token}&hub.challenge=42`;
+
 describe("challenges", () => {
   it("are answered after verification when they must be, and never become events", async () => {
     const body = JSON.stringify({ type: "url_verification", challenge: "c-123" });
     const answered = await run(engine(SLACK), await slack(body));
-    expect(answered).toEqual({ status: 200, text: '{"challenge":"c-123"}', type: "application/json", events: [] });
+    expect(answered).toEqual({
+      status: 200,
+      text: '{"challenge":"c-123"}',
+      type: "application/json",
+      events: [],
+    });
     const forged = await run(engine(SLACK), post(body, { "x-slack-signature": "v0=00" }));
     expect(forged.status).toBe(401);
     expect(forged.text).toBe('{"error":"invalid signature"}');
@@ -127,8 +145,6 @@ describe("challenges", () => {
         { when: { header: { name: "x-ping" } }, verified: false, respond: { status: 204 } },
       ],
     });
-    const url = (token: string): string =>
-      `https://hooks.example/x?hub.mode=subscribe&hub.verify_token=${token}&hub.challenge=42`;
     const ok = await meta.handleWebhook(post("", {}, url("vt-1"), "GET"), { rest: "" });
     expect(await ok.response.text()).toBe("42");
     expect(ok.response.headers.get("content-type")).toBe("text/plain");
@@ -136,9 +152,15 @@ describe("challenges", () => {
     expect(ok.response.headers.get("x-none")).toBe("");
     const wrong = await run(meta, post("", {}, url("vt-2"), "GET"));
     expect(wrong).toMatchObject({ status: 401, text: '{"error":"the challenge does not match"}' });
-    const missing = await run(meta, post("", {}, "https://hooks.example/x?hub.mode=subscribe", "GET"));
+    const missing = await run(
+      meta,
+      post("", {}, "https://hooks.example/x?hub.mode=subscribe", "GET"),
+    );
     expect(missing.status).toBe(401);
-    expect(await run(meta, post("", {}, "https://hooks.example/x", "HEAD"))).toMatchObject({ status: 200, text: "" });
+    expect(await run(meta, post("", {}, "https://hooks.example/x", "HEAD"))).toMatchObject({
+      status: 200,
+      text: "",
+    });
     expect(await run(meta, post("{}", { "x-ping": "1" }))).toMatchObject({ status: 204, text: "" });
   });
 
@@ -154,12 +176,18 @@ describe("challenges", () => {
           when: { json: { path: "event", equals: "endpoint.url_validation" } },
           verified: true,
           respond: {
-            body: { plainToken: "{json:payload.plainToken}", encryptedToken: "{hmac:{json:payload.plainToken}}" },
+            body: {
+              plainToken: "{json:payload.plainToken}",
+              encryptedToken: "{hmac:{json:payload.plainToken}}",
+            },
           },
         },
       ],
     });
-    const body = JSON.stringify({ event: "endpoint.url_validation", payload: { plainToken: "abc" } });
+    const body = JSON.stringify({
+      event: "endpoint.url_validation",
+      payload: { plainToken: "abc" },
+    });
     const request = post(body, {
       "x-zm-request-timestamp": "1",
       "x-zm-signature": `v0=${await sign(`v0:1:${body}`)}`,
@@ -242,7 +270,10 @@ describe("checks", () => {
       "x-slack-request-timestamp": "soon",
       "x-slack-signature": `v0=${await sign(`v0:soon:${body}`)}`,
     });
-    expect(await run(engine(spec), request)).toMatchObject({ status: 400, text: '{"error":"stale delivery"}' });
+    expect(await run(engine(spec), request)).toMatchObject({
+      status: 400,
+      text: '{"error":"stale delivery"}',
+    });
   });
 
   it("take a missing timestamp as now when it is not required", async () => {
@@ -260,17 +291,41 @@ describe("checks", () => {
   });
 });
 
+/** A preset's refinement: drops `drop`, refuses `bad`, and sets every other event's target. */
+const refined = (result: Parameters<NonNullable<EngineOptions["refine"]>>[0]) =>
+  result.event === "drop"
+    ? { ignored: "dropped" }
+    : result.event === "bad"
+      ? { refused: 422, body: { error: "bad" } }
+      : [{ ...result, target: "refined" }];
+
 describe("events", () => {
   const spec: GenericSpecInput = {
-    event: { template: "{json:kind}[.{json:action}]", default: "unknown", rename: { "issue.*": "error", "ping": "pong" } },
-    target: { template: "{json:repo}", byEvent: { "pull.*": "{json:repo}:pull:{json:number}" }, default: "none" },
+    event: {
+      template: "{json:kind}[.{json:action}]",
+      default: "unknown",
+      rename: { "issue.*": "error", ping: "pong" },
+    },
+    target: {
+      template: "{json:repo}",
+      byEvent: { "pull.*": "{json:repo}:pull:{json:number}" },
+      default: "none",
+    },
     dedupe: { id: "{header:x-delivery}" },
     filter: { ignore: ["meta"], only: ["issue.*", "pull.*", "ping", "unknown"] },
-    respond: { accepted: { status: 200, body: { ok: true, kind: "{json:kind}" } }, ignored: { fields: { ok: true } } },
+    respond: {
+      accepted: { status: 200, body: { ok: true, kind: "{json:kind}" } },
+      ignored: { fields: { ok: true } },
+    },
   };
 
   it("are named, addressed, deduplicated and renamed", async () => {
-    const pull = await run(engine(spec), post('{"kind":"pull","action":"opened","repo":"acme/shop","number":4}', { "x-delivery": "d1" }));
+    const pull = await run(
+      engine(spec),
+      post('{"kind":"pull","action":"opened","repo":"acme/shop","number":4}', {
+        "x-delivery": "d1",
+      }),
+    );
     expect(pull).toMatchObject({ status: 200, text: '{"ok":true,"kind":"pull"}' });
     expect(pull.events).toEqual([
       {
@@ -281,8 +336,12 @@ describe("events", () => {
       },
     ]);
     const issue = await run(engine(spec), post('{"kind":"issue","action":"closed"}'));
-    expect(issue.events).toEqual([{ event: "error", target: "none", body: { kind: "issue", action: "closed" } }]);
-    expect((await run(engine(spec), post('{"kind":"ping"}'))).events).toMatchObject([{ event: "pong" }]);
+    expect(issue.events).toEqual([
+      { event: "error", target: "none", body: { kind: "issue", action: "closed" } },
+    ]);
+    expect((await run(engine(spec), post('{"kind":"ping"}'))).events).toMatchObject([
+      { event: "pong" },
+    ]);
     expect((await run(engine(spec), post("{}"))).events).toMatchObject([{ event: "unknown" }]);
   });
 
@@ -292,7 +351,9 @@ describe("events", () => {
       text: '{"ok":true,"ignored":"meta"}',
       events: [],
     });
-    expect((await run(engine(spec), post('{"kind":"star"}'))).text).toBe('{"ok":true,"ignored":"star"}');
+    expect((await run(engine(spec), post('{"kind":"star"}'))).text).toBe(
+      '{"ok":true,"ignored":"star"}',
+    );
   });
 
   it("are checked against their payload's schema, its parse read from then on", async () => {
@@ -304,7 +365,9 @@ describe("events", () => {
             {
               match: "issue",
               label: "issue",
-              schema: z.object({ data: z.object({ id: z.number().transform(String) }) }).passthrough(),
+              schema: z
+                .object({ data: z.object({ id: z.number().transform(String) }) })
+                .passthrough(),
             },
             { match: "flat", label: "flat thing", schema: z.object({ id: z.string() }) },
           ],
@@ -312,8 +375,12 @@ describe("events", () => {
       },
     );
     const issue = await run(checked, post('{"kind":"issue","data":{"id":7}}'));
-    expect(issue.events).toEqual([{ event: "issue", target: "7", body: { kind: "issue", data: { id: "7" } } }]);
-    expect(JSON.parse((await run(checked, post('{"kind":"issue","data":{"title":"t"}}'))).text)).toEqual({
+    expect(issue.events).toEqual([
+      { event: "issue", target: "7", body: { kind: "issue", data: { id: "7" } } },
+    ]);
+    expect(
+      JSON.parse((await run(checked, post('{"kind":"issue","data":{"title":"t"}}'))).text),
+    ).toEqual({
       error: "unreadable issue",
       at: ["data.id: Invalid input: expected number, received undefined"],
       keys: ["title"],
@@ -322,7 +389,9 @@ describe("events", () => {
       error: "unreadable flat thing",
       at: ["id: Invalid input: expected string, received undefined"],
     });
-    expect((await run(checked, post('{"kind":"other"}'))).events).toMatchObject([{ event: "other" }]);
+    expect((await run(checked, post('{"kind":"other"}'))).events).toMatchObject([
+      { event: "other" },
+    ]);
   });
 
   it("are split from a batched body, each item read on its own", async () => {
@@ -334,7 +403,13 @@ describe("events", () => {
         filter: { ignore: ["x.*"] },
         body: { mode: "pick", fields: { id: "{item:id}", envelope: "{json:hook}" } },
       },
-      { checks: { payloads: [{ match: "task.*", label: "task", schema: z.object({ id: z.string() }).passthrough() }] } },
+      {
+        checks: {
+          payloads: [
+            { match: "task.*", label: "task", schema: z.object({ id: z.string() }).passthrough() },
+          ],
+        },
+      },
     );
     const body = JSON.stringify({
       hook: "h1",
@@ -350,8 +425,12 @@ describe("events", () => {
     ]);
     expect(await run(batch, post('{"events":[]}'))).toMatchObject({ status: 202, events: [] });
     expect(await run(batch, post('{"events":"none"}'))).toMatchObject({ status: 202, events: [] });
-    expect((await run(batch, post('{"events":[{"resource":"x","action":"z"}]}'))).text).toBe('{"ignored":"x.z"}');
-    expect((await run(batch, post('{"events":[{"resource":"task","action":"added"}]}'))).status).toBe(400);
+    expect((await run(batch, post('{"events":[{"resource":"x","action":"z"}]}'))).text).toBe(
+      '{"ignored":"x.z"}',
+    );
+    expect(
+      (await run(batch, post('{"events":[{"resource":"task","action":"added"}]}'))).status,
+    ).toBe(400);
     const raw = engine({ split: { json: "$" } });
     expect((await run(raw, post('[{"a":1},2]'))).events).toEqual([
       { event: "hook", target: "hook", body: { a: 1 } },
@@ -374,23 +453,27 @@ describe("events", () => {
       },
     });
     expect((await run(picked, post('{"event":"issue.opened","ref":42}'))).events).toEqual([
-      { event: "issue.opened", target: "hook", body: { action: "opened", ref: 42, label: "#42", other: 42 } },
+      {
+        event: "issue.opened",
+        target: "hook",
+        body: { action: "opened", ref: 42, label: "#42", other: 42 },
+      },
     ]);
   });
 
   it("are refined by a preset's code: rewritten, dropped or refused", async () => {
-    const refined = (result: Parameters<NonNullable<EngineOptions["refine"]>>[0]) =>
-      result.event === "drop"
-        ? { ignored: "dropped" }
-        : result.event === "bad"
-          ? { refused: 422, body: { error: "bad" } }
-          : [{ ...result, target: "refined" }];
     const seen: unknown[] = [];
     const withCode = engine(
       { event: { template: "{json:kind}" } },
       {
         refine: (event, context) => {
-          seen.push([context.json, context.item, context.timestamp, context.now, context.headers.get("x-a")]);
+          seen.push([
+            context.json,
+            context.item,
+            context.timestamp,
+            context.now,
+            context.headers.get("x-a"),
+          ]);
           return refined(event);
         },
       },
@@ -400,10 +483,16 @@ describe("events", () => {
     ]);
     expect(seen).toEqual([[{ kind: "ok" }, { kind: "ok" }, undefined, NOW, "1"]]);
     expect((await run(withCode, post('{"kind":"drop"}'))).text).toBe('{"ignored":"dropped"}');
-    expect(await run(withCode, post('{"kind":"bad"}'))).toMatchObject({ status: 422, text: '{"error":"bad"}' });
+    expect(await run(withCode, post('{"kind":"bad"}'))).toMatchObject({
+      status: 422,
+      text: '{"error":"bad"}',
+    });
     const items: unknown[] = [];
     const split = engine(
-      { split: { json: "list" }, respond: { accepted: { status: 200, contentType: "text/plain", body: "" } } },
+      {
+        split: { json: "list" },
+        respond: { accepted: { status: 200, contentType: "text/plain", body: "" } },
+      },
       {
         refine: (event, context) => {
           items.push(context.item);
@@ -411,14 +500,26 @@ describe("events", () => {
         },
       },
     );
-    expect(await run(split, post('{"list":[{"n":1}]}'))).toMatchObject({ status: 200, text: "", type: "text/plain" });
+    expect(await run(split, post('{"list":[{"n":1}]}'))).toMatchObject({
+      status: 200,
+      text: "",
+      type: "text/plain",
+    });
     expect(items).toEqual([{ n: 1 }]);
   });
 
   it("use the platform's clock and fetch when given none, else the ones given", async () => {
-    const plain = new SpecInstance({ name: "Acme", spec: GenericSpec.parse({}), secrets: [SECRET], inputs: {} });
+    const plain = new SpecInstance({
+      name: "Acme",
+      spec: GenericSpec.parse({}),
+      secrets: [SECRET],
+      inputs: {},
+    });
     expect((await run(plain, post("{}"))).status).toBe(202);
-    const given = engine({}, { fetch: () => Promise.reject(new Error("unused")), jwks: jwksCache() });
+    const given = engine(
+      {},
+      { fetch: () => Promise.reject(new Error("unused")), jwks: jwksCache() },
+    );
     expect((await run(given, post("{}"))).status).toBe(202);
   });
 });

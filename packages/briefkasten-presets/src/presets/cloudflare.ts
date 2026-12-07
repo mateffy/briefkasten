@@ -13,8 +13,7 @@ export const cloudflare = presetAdapter(
     category: "monitoring",
     description:
       "Notifications from a Cloudflare account: origin errors, certificates, usage alerts.",
-    verification:
-      "Cloudflare sends the source's secret as it is, in `cf-webhook-auth`.",
+    verification: "Cloudflare sends the source's secret as it is, in `cf-webhook-auth`.",
     docs: "https://developers.cloudflare.com/notifications/get-started/configure-webhooks/",
     setup: [
       "Account → Notifications → Destinations → Webhooks → Create, the hook URL as its URL",
@@ -29,7 +28,12 @@ export const cloudflare = presetAdapter(
       dedupe: { id: "{json:policy_id}:{json:ts}" },
       respond: { accepted: { status: 200 } },
     },
-    events: eventTable(["notification", "http_alert_origin_error", "universal_ssl_event_type", "billing_usage_alert"]),
+    events: eventTable([
+      "notification",
+      "http_alert_origin_error",
+      "universal_ssl_event_type",
+      "billing_usage_alert",
+    ]),
     targetDescription: "a Cloudflare account id",
     fixtures: [
       {
@@ -44,7 +48,11 @@ export const cloudflare = presetAdapter(
           policy_id: "pol-1",
           alert_type: "http_alert_origin_error",
         },
-        expect: { event: "http_alert_origin_error", target: "acct-acme", dedupe: "pol-1:1796558400" },
+        expect: {
+          event: "http_alert_origin_error",
+          target: "acct-acme",
+          dedupe: "pol-1:1796558400",
+        },
       },
       {
         event: "notification",

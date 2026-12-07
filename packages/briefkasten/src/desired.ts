@@ -2,12 +2,14 @@ import { z } from "zod";
 import { canonicalJson, verifyEd25519 } from "./crypto";
 import { BriefkastenError } from "./errors";
 import {
+  DeliveryPolicy,
   Limits,
   Name,
   Route,
   Sha256,
   TenantId,
   TenantStatus,
+  deliveryRefusal,
   withDefaultProject,
   type ProjectShape,
   type Tenant,
@@ -20,8 +22,11 @@ import {
  * down. The same shape travels pushed (`PUT /api/v1/tenants/:tenant/config`) and pulled.
  */
 export const DesiredConfig = z.object({
-  /** 2: a source has a list of secrets (1 had one). */
-  schema: z.literal(2),
+  /**
+   * 3: a subscriber has a delivery policy, and the limits say which delivery features it may use
+   * (2: a source has a list of secrets; 1 had one).
+   */
+  schema: z.literal(3),
   tenant: TenantId,
   version: z.number().int().positive(),
   issuedAt: z.string(),
@@ -60,13 +65,29 @@ export const DesiredConfig = z.object({
       project: Name.nullable(),
       tokenSha256: Sha256,
       filters: z.array(z.string().max(200)).max(50),
+      /** How its instances share its events, and whether they send receipts. */
+      delivery: DeliveryPolicy,
     }),
   ),
 });
 export type DesiredConfig = z.infer<typeof DesiredConfig>;
 
+/** A desired config whose subscribers keep to its limits: one outside them is refused at its field. */
+export const CheckedConfig = DesiredConfig.superRefine((config, context) => {
+  config.subscribers.forEach((subscriber, index) => {
+    const refusal = deliveryRefusal(subscriber.delivery, config.limits.delivery);
+    if (refusal !== undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["subscribers", index, ...refusal.field.split(".")],
+        message: `subscriber ${subscriber.name}: ${refusal.message}`,
+      });
+    }
+  });
+});
+
 export const ConfigEnvelope = z.object({
-  config: DesiredConfig,
+  config: CheckedConfig,
   signature: z.object({
     alg: z.literal("Ed25519"),
     keyId: z.string(),
@@ -117,6 +138,7 @@ export function tenantOfDesired(config: DesiredConfig): Tenant {
       filters: subscriber.filters,
       tokenSha256: subscriber.tokenSha256,
       createdAt: config.issuedAt,
+      delivery: subscriber.delivery,
     };
   }
   return withDefaultProject<Tenant>({

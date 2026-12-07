@@ -1,4 +1,4 @@
-import { exec, execFile } from "node:child_process";
+import { exec, execFile, type ExecFileException } from "node:child_process";
 import type { BriefkastenEvent } from "./events";
 
 export interface RunResult {
@@ -44,17 +44,9 @@ export function eventEnv(event: BriefkastenEvent): Readonly<Record<string, strin
   };
 }
 
-/** execFile defaults to utf8 output; the type is a union, so normalize. */
-function toText(value: string | NonSharedBuffer): string {
-  return typeof value === "string" ? value : new TextDecoder().decode(value);
-}
-
-function exitCodeOf(error: unknown): number {
-  if (typeof error !== "object" || error === null || !("code" in error)) {
-    return -1;
-  }
-  const code: unknown = error.code;
-  return typeof code === "number" ? code : -1;
+/** An exit code, or -1 when the child did not exit with one (killed, or never started). */
+function exitCodeOf(error: { readonly code?: string | number | null | undefined }): number {
+  return typeof error.code === "number" ? error.code : -1;
 }
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -65,28 +57,22 @@ function runWithEnv(
   options: RunOptions,
 ): Promise<RunResult> {
   const baseOptions: {
+    readonly encoding: "utf8";
     readonly env: Env;
     readonly cwd?: string;
     readonly timeout?: number;
     readonly signal?: AbortSignal;
   } = {
+    encoding: "utf8",
     env,
     ...(options.cwd === undefined ? undefined : { cwd: options.cwd }),
     ...(options.timeoutMs === undefined ? undefined : { timeout: options.timeoutMs }),
     ...(options.signal === undefined ? undefined : { signal: options.signal }),
   };
   return new Promise<RunResult>((resolve) => {
-    const done = (
-      error: unknown,
-      stdout: string | NonSharedBuffer,
-      stderr: string | NonSharedBuffer,
-    ): void => {
-      if (error === null) {
-        resolve({ exitCode: 0, stdout: toText(stdout), stderr: toText(stderr), ok: true });
-        return;
-      }
-      const exitCode = exitCodeOf(error);
-      resolve({ exitCode, stdout: toText(stdout), stderr: toText(stderr), ok: exitCode === 0 });
+    const done = (error: ExecFileException | null, stdout: string, stderr: string): void => {
+      const exitCode = error === null ? 0 : exitCodeOf(error);
+      resolve({ exitCode, stdout, stderr, ok: exitCode === 0 });
     };
     // Standard input always ends, so a command that reads it never waits forever.
     const child =

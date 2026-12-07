@@ -33,7 +33,10 @@ describe("linear samples", () => {
 describe("linear builders, embedded", () => {
   it("every builder's delivery, sent signed, is verified by an embedded app and runs its handlers", async () => {
     const secret = "lin_wh_test";
-    const hooks = briefkasten({ sources: { lin: linear({ secrets: [secret] }) }, log: () => undefined });
+    const hooks = briefkasten({
+      sources: { lin: linear({ secrets: [secret] }) },
+      log: () => undefined,
+    });
     const titles: string[] = [];
     const events: string[] = [];
     hooks.on("lin:issue", (event) => {

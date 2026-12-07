@@ -1,6 +1,13 @@
-import { DEFAULT_PROJECT, ManagementScope, type EventSummary, type SourceView } from "briefkasten";
+import { DEFAULT_PROJECT, ManagementScope, type SourceView } from "briefkasten";
 import type { Io } from "./deps";
 import type { Field, OpSpec } from "./ops";
+import {
+  DEAD_LETTERS_GROUP,
+  EVENT_GROUP,
+  marks,
+  policyLine,
+  SUBSCRIBER_GROUP,
+} from "./catalog-delivery";
 import { TENANT_GROUP } from "./catalog-tenants";
 import { table } from "./output";
 import { deleted, legalNote, printer, type Group } from "./print";
@@ -270,12 +277,26 @@ export const GROUPS = {
                     each.kind,
                     each.project ?? "*",
                     each.filters.join(",") || "-",
+                    policyLine(each.delivery),
                   ]
-                : [each.id, each.name, each.kind, "*", each.scopes.join(",")],
+                : [each.id, each.name, each.kind, "*", each.scopes.join(","), "-"],
             ),
           )) {
             io.out(line);
           }
+        }),
+      },
+      {
+        name: "update",
+        op: "tokens.update",
+        description: `Change a subscriber's delivery policy: --params '{"delivery":{"mode":"one","strategy":{"kind":"round-robin"},"prefetch":10,"receipts":{"timeoutSeconds":30,"attempts":5,"backoff":{"kind":"exponential","initialSeconds":5,"maxSeconds":600},"errors":true}}}'`,
+        fields: [
+          { arg: "id", description: "The subscriber's id (`token ls`)", kind: "positional" },
+        ],
+        print: printer("tokens.update", (output, io) => {
+          io.out(
+            `${output.name}: ${output.kind === "subscriber" ? policyLine(output.delivery) : "-"}`,
+          );
         }),
       },
       {
@@ -287,35 +308,9 @@ export const GROUPS = {
       },
     ],
   },
-  event: {
-    description: "One event: its details, or a redelivery",
-    specs: [
-      {
-        name: "show",
-        op: "events.get",
-        description: "An event with its body, headers and deliveries",
-        fields: [{ arg: "id", description: "The event's id", kind: "positional" }],
-      },
-      {
-        name: "redeliver",
-        op: "events.redeliver",
-        description: "Send an event again to the connected subscribers",
-        fields: [
-          { arg: "id", description: "The event's id", kind: "positional" },
-          { arg: "subscriber", description: "Only to this subscriber", kind: "string" },
-        ],
-        // 0 is no error: no subscriber is connected now, and one that connects later with
-        // `since` still collects the event.
-        print: printer("events.redeliver", (output, io) =>
-          io.out(
-            output.queued === 0
-              ? "no subscriber is connected right now; the event is kept, and a server collects it when it connects with since"
-              : `queued for ${output.queued} connected subscriber${output.queued === 1 ? "" : "s"}`,
-          ),
-        ),
-      },
-    ],
-  },
+  event: EVENT_GROUP,
+  subscriber: SUBSCRIBER_GROUP,
+  "dead-letters": DEAD_LETTERS_GROUP,
   tenant: TENANT_GROUP,
 } as const satisfies Readonly<Record<string, Group>>;
 
@@ -369,11 +364,6 @@ export const USAGE: OpSpec = {
     }
   }),
 };
-
-/** What an event's line adds after its target: unverified, held, test. */
-export function marks(event: Pick<EventSummary, "verification" | "held" | "test">): string {
-  return `${event.verification.ok ? "" : " (unverified)"}${event.held ? " (held)" : ""}${event.test ? " (test)" : ""}`;
-}
 
 export const EVENTS: OpSpec = {
   name: "events",

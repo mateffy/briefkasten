@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { MIN_WHSEC_BYTES, decode, digest, encode, hashName, hmac, keyBytes, pemBytes } from "./codec";
+import {
+  MIN_WHSEC_BYTES,
+  decode,
+  digest,
+  encode,
+  hashName,
+  hmac,
+  keyBytes,
+  pemBytes,
+} from "./codec";
 
 const bytes = Uint8Array.from([0xfb, 0xff, 0x00, 0x10]);
 
@@ -51,9 +60,9 @@ describe("keys", () => {
   });
 
   it("read a PEM block's body", () => {
-    expect([...(pemBytes("-----BEGIN PUBLIC KEY-----\n+/8A\nEA==\n-----END PUBLIC KEY-----") ?? [])]).toEqual([
-      ...bytes,
-    ]);
+    expect([
+      ...(pemBytes("-----BEGIN PUBLIC KEY-----\n+/8A\nEA==\n-----END PUBLIC KEY-----") ?? []),
+    ]).toEqual([...bytes]);
     expect(pemBytes("-----BEGIN PUBLIC KEY-----\n-----END PUBLIC KEY-----")).toBeUndefined();
   });
 });

@@ -1,5 +1,5 @@
 import { constantTimeEqual, fromBase64Url, toBase64Url } from "../crypto";
-import { recordOf } from "../object";
+import { recordOf, stringField } from "../object";
 import { decode, digest, encode, hmac } from "./codec";
 import type { Verify } from "./schema";
 import { render, sourceText } from "./template";
@@ -47,7 +47,10 @@ async function fetchJson(
 
 /** A JWKS cache, for one isolate. */
 export function jwksCache(): JwksCache {
-  const cached = new Map<string, { readonly keys: Record<string, unknown>[]; readonly until: number }>();
+  const cached = new Map<
+    string,
+    { readonly keys: Record<string, unknown>[]; readonly until: number }
+  >();
   return {
     async keys(url, openid, fetch, now, fresh) {
       const known = cached.get(url);
@@ -55,7 +58,7 @@ export function jwksCache(): JwksCache {
         return known.keys;
       }
       const config = openid ? await fetchJson(url, fetch) : undefined;
-      const jwksUri = config === undefined ? url : String(config.body["jwks_uri"] ?? "");
+      const jwksUri = config === undefined ? url : stringField(config.body, "jwks_uri");
       const jwks = await fetchJson(jwksUri, fetch);
       const list: unknown = jwks.body["keys"];
       const keys = Array.isArray(list) ? list.map((each: unknown) => recordOf(each)) : [];
@@ -68,7 +71,9 @@ export function jwksCache(): JwksCache {
 function jsonOf(part: string): Record<string, unknown> | undefined {
   try {
     const value: unknown = JSON.parse(new TextDecoder().decode(fromBase64Url(part)));
-    return typeof value === "object" && value !== null && !Array.isArray(value) ? recordOf(value) : undefined;
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+      ? recordOf(value)
+      : undefined;
   } catch {
     return undefined;
   }
@@ -120,8 +125,15 @@ async function jwkVerifies(
   input: Uint8Array,
 ): Promise<boolean> {
   try {
-    const key = await crypto.subtle.importKey("jwk", publicJwk(jwk), IMPORTS[alg], false, ["verify"]);
-    return await crypto.subtle.verify(VERIFIES[alg], key, Uint8Array.from(signature), Uint8Array.from(input));
+    const key = await crypto.subtle.importKey("jwk", publicJwk(jwk), IMPORTS[alg], false, [
+      "verify",
+    ]);
+    return await crypto.subtle.verify(
+      VERIFIES[alg],
+      key,
+      Uint8Array.from(signature),
+      Uint8Array.from(input),
+    );
   } catch {
     return false;
   }
@@ -154,7 +166,13 @@ async function signatureVerifies(
   const { url, openidConfiguration } = spec.key;
   const matching = async (fresh: boolean): Promise<Record<string, unknown>[]> => {
     try {
-      const keys = await context.jwks.keys(url, openidConfiguration, context.fetch, context.now, fresh);
+      const keys = await context.jwks.keys(
+        url,
+        openidConfiguration,
+        context.fetch,
+        context.now,
+        fresh,
+      );
       return keys.filter((key) => header["kid"] === undefined || key["kid"] === header["kid"]);
     } catch {
       // Keys that cannot be had verify nothing.
@@ -211,7 +229,10 @@ async function claimsHold(
     }
   }
   if (spec.bodyHash !== undefined) {
-    const hash = encode(await digest(spec.bodyHash.algorithm, context.scope.body), spec.bodyHash.encoding);
+    const hash = encode(
+      await digest(spec.bodyHash.algorithm, context.scope.body),
+      spec.bodyHash.encoding,
+    );
     return String(claims[spec.bodyHash.claim]) === hash;
   }
   return true;

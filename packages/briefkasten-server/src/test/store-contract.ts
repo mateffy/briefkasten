@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Delivery, EventStore, KeyValueStore, StoredEvent } from "briefkasten";
+import { describeMeter } from "./meter-contract";
 
 /**
  * The event store and key-value contract every adapter keeps: the memory ring and SQLite run
@@ -40,11 +41,14 @@ export function storedEvent(overrides: Partial<StoredEvent> = {}): StoredEvent {
 
 function delivery(overrides: Partial<Delivery> = {}): Delivery {
   return {
+    id: null,
     subscriber: "server",
+    instance: null,
     attempt: 1,
     at: new Date(T0).toISOString(),
     status: "delivered",
     latencyMs: 4,
+    durationMs: null,
     error: null,
     redelivery: false,
     ...overrides,
@@ -188,7 +192,7 @@ export function describeEventStore(
           attempt: 2,
           status: "failed",
           latencyMs: null,
-          error: "gone",
+          error: { message: "gone" },
           redelivery: true,
         }),
       );
@@ -199,12 +203,54 @@ export function describeEventStore(
           attempt: 2,
           status: "failed",
           latencyMs: null,
-          error: "gone",
+          error: { message: "gone" },
           redelivery: true,
         }),
       );
       expect(await events.deliveries("acme", "b")).toEqual([]);
       expect(await events.deliveries("else", "a")).toEqual([]);
+      close?.();
+    });
+
+    it("updates one delivery's row with its outcome", async () => {
+      const { events, close } = await open();
+      await events.append(storedEvent({ id: "a" }));
+      await events.recordDelivery("acme", "a", delivery({ id: "dl_1", status: "pending" }));
+      await events.recordDelivery("acme", "a", delivery({ id: "dl_2", status: "pending" }));
+      await events.updateDelivery("acme", "a", "dl_2", {
+        status: "failed",
+        durationMs: 5,
+        error: { message: "boom" },
+      });
+      await events.updateDelivery("acme", "missing", "dl_2", { status: "done" });
+      expect((await events.deliveries("acme", "a")).map((each) => each.status)).toEqual([
+        "pending",
+        "failed",
+      ]);
+      expect((await events.deliveries("acme", "a"))[1]).toMatchObject({
+        durationMs: 5,
+        error: { message: "boom" },
+      });
+      close?.();
+    });
+
+    it("knows the newest deliverable event", async () => {
+      const { events, close } = await open();
+      expect(await events.newest("acme")).toBeUndefined();
+      await events.append(storedEvent({ id: "a" }));
+      await events.append(storedEvent({ id: "b" }));
+      await events.append(storedEvent({ id: "c", held: true }));
+      expect(await events.newest("acme")).toBe("b");
+      close?.();
+    });
+
+    it("keeps an old event an open delivery still holds", async () => {
+      const { events, close } = await open();
+      const old = new Date(T0 - 10_000).toISOString();
+      await events.append(storedEvent({ id: "old", at: old }));
+      await events.append(storedEvent({ id: "held", at: old }));
+      expect(await events.prune("acme", T0 - 1, new Set(["held"]))).toBe(1);
+      expect(ids(await events.list("acme", { limit: 10 }))).toEqual(["held"]);
       close?.();
     });
 
@@ -236,6 +282,7 @@ export function describeEventStore(
         project: "p",
         source: "s",
         event: "e",
+        subscriber: "",
         counts: { events: 1 },
       });
       await events.dropTenant("acme");
@@ -247,103 +294,7 @@ export function describeEventStore(
     });
   });
 
-  describe(`${name}: meter`, () => {
-    const HOUR = 3_600_000;
-    async function metered(): Promise<StoresUnderTest> {
-      const stores = await open();
-      const entry = { tenant: "acme", project: "p1", source: "s1", event: "push" };
-      await stores.events.meter({ ...entry, at: T0, counts: { events: 1, bytes: 10 } });
-      await stores.events.meter({
-        ...entry,
-        at: T0 + 60_000,
-        counts: { events: 2, deliveries: 3 },
-      });
-      await stores.events.meter({
-        ...entry,
-        project: "p2",
-        event: "issues",
-        at: T0 + HOUR,
-        counts: { events: 1, verificationFailures: 1, deliveryFailures: 1, rateLimited: 2 },
-      });
-      await stores.events.meter({ ...entry, tenant: "else", at: T0, counts: { events: 9 } });
-      return stores;
-    }
-    const zero = {
-      events: 0,
-      verificationFailures: 0,
-      deliveries: 0,
-      deliveryFailures: 0,
-      rateLimited: 0,
-      bytes: 0,
-    };
-
-    it("sums every counter without a grouping", async () => {
-      const { events, close } = await metered();
-      expect(await events.usage("acme", { from: T0, to: T0 + 2 * HOUR, by: [] })).toEqual([
-        {
-          events: 4,
-          verificationFailures: 1,
-          deliveries: 3,
-          deliveryFailures: 1,
-          rateLimited: 2,
-          bytes: 10,
-        },
-      ]);
-      close?.();
-    });
-
-    it("groups by hour, day, project, source and event", async () => {
-      const { events, close } = await metered();
-      const range = { from: T0, to: T0 + 2 * HOUR };
-      expect(await events.usage("acme", { ...range, by: ["hour"] })).toEqual([
-        { ...zero, bucket: "2026-12-03T14", events: 3, deliveries: 3, bytes: 10 },
-        {
-          ...zero,
-          bucket: "2026-12-03T15",
-          events: 1,
-          verificationFailures: 1,
-          deliveryFailures: 1,
-          rateLimited: 2,
-        },
-      ]);
-      expect(await events.usage("acme", { ...range, by: ["day", "project"] })).toEqual([
-        { ...zero, bucket: "2026-12-03", project: "p1", events: 3, deliveries: 3, bytes: 10 },
-        {
-          ...zero,
-          bucket: "2026-12-03",
-          project: "p2",
-          events: 1,
-          verificationFailures: 1,
-          deliveryFailures: 1,
-          rateLimited: 2,
-        },
-      ]);
-      expect(await events.usage("acme", { ...range, by: ["source", "event"] })).toEqual([
-        {
-          ...zero,
-          source: "s1",
-          event: "issues",
-          events: 1,
-          verificationFailures: 1,
-          deliveryFailures: 1,
-          rateLimited: 2,
-        },
-        { ...zero, source: "s1", event: "push", events: 3, deliveries: 3, bytes: 10 },
-      ]);
-      close?.();
-    });
-
-    it("counts only the hours in range, from the hour `from` falls in", async () => {
-      const { events, close } = await metered();
-      expect(await events.usage("acme", { from: T0 + 1, to: T0 + HOUR / 2, by: [] })).toEqual([
-        { ...zero, events: 3, deliveries: 3, bytes: 10 },
-      ]);
-      expect(
-        await events.usage("acme", { from: T0 + 2 * HOUR, to: T0 + 3 * HOUR, by: [] }),
-      ).toEqual([]);
-      close?.();
-    });
-  });
+  describeMeter(name, open);
 
   describe(`${name}: key-value`, () => {
     it("reads, replaces and deletes values", async () => {

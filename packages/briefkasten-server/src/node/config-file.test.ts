@@ -1,4 +1,4 @@
-import type { SecretStore } from "briefkasten";
+import type { SecretStore, Token } from "briefkasten";
 import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -174,7 +174,10 @@ describe("a document's config source", () => {
       path,
       JSON.stringify({
         mode: "personal",
-        projects: { web: {}, env: { sources: { ci: { adapter: "generic", secrets: [{ $env: "CI" }] } } } },
+        projects: {
+          web: {},
+          env: { sources: { ci: { adapter: "generic", secrets: [{ $env: "CI" }] } } },
+        },
       }),
     );
     const secrets = memorySecrets();
@@ -220,15 +223,30 @@ describe("a document's config source", () => {
       rotate: { secret: "s3", graceSeconds: 0, at: rotated + 1 },
     });
     expect(secrets.values).toEqual({ [`web/gh@${rotated + 1}`]: "s3" });
-    const token = {
-      scope: "subscribe" as const,
+    const token: Token = {
+      scope: "subscribe",
       project: null,
       filters: [],
       tokenSha256: "0".repeat(64),
       createdAt: "now",
+      delivery: { mode: "all", receipts: null },
     };
     await source.apply("default", { kind: "token.create", name: "laptop", token });
     expect(JSON.parse(await readFile(path, "utf8")).tokens.laptop).toEqual(token);
+    const one = {
+      mode: "one",
+      strategy: { kind: "random" },
+      prefetch: null,
+      receipts: null,
+    } as const;
+    await source.apply("default", { kind: "token.update", name: "laptop", delivery: one });
+    expect(JSON.parse(await readFile(path, "utf8")).tokens.laptop.delivery).toEqual(one);
+    await source.apply("default", {
+      kind: "token.create",
+      name: "ops",
+      token: { ...token, scope: "manage", delivery: null },
+    });
+    expect(JSON.parse(await readFile(path, "utf8")).tokens.ops.delivery).toBeUndefined();
     await source.apply("default", { kind: "source.delete", project: "web", source: "gh" });
     expect(secrets.values).toEqual({});
     const ts = documentConfigSource({

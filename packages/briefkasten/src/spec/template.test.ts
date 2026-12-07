@@ -55,11 +55,7 @@ describe("parsing", () => {
     expect(parseTemplate("{header:x|query:t|rest}")).toEqual([
       {
         kind: "value",
-        alternatives: [
-          { kind: "header", arg: "x" },
-          { kind: "query", arg: "t" },
-          { kind: "rest" },
-        ],
+        alternatives: [{ kind: "header", arg: "x" }, { kind: "query", arg: "t" }, { kind: "rest" }],
       },
     ]);
     expect(parseTemplate("[.{json:a}]")[0]).toMatchObject({ kind: "optional" });
@@ -69,7 +65,18 @@ describe("parsing", () => {
   });
 
   it("refuses what is not a template", () => {
-    for (const bad of ["{nope}", "{json}", "{rest|}", "a]", "a}", "[a", "{json:a", "{hmac:a", "\\x", "\\"]) {
+    for (const bad of [
+      "{nope}",
+      "{json}",
+      "{rest|}",
+      "a]",
+      "a}",
+      "[a",
+      "{json:a",
+      "{hmac:a",
+      "\\x",
+      "\\",
+    ]) {
       expect(() => parseTemplate(bad), bad).toThrow(TemplateError);
     }
   });
@@ -92,7 +99,9 @@ describe("JSON paths", () => {
 describe("rendering", () => {
   it("fills every kind of value", async () => {
     const each = scope();
-    expect(await render("{header:X-GitHub-Event}[.{json:action}]", each)).toBe("pull_request.opened");
+    expect(await render("{header:X-GitHub-Event}[.{json:action}]", each)).toBe(
+      "pull_request.opened",
+    );
     expect(await render("{query:target}/{form:command}/{pair:t}/{item:id}", each)).toBe(
       "q//deploy/1700000000/item-1",
     );
@@ -149,5 +158,39 @@ describe("rendering", () => {
     expect(await sourceText({ form: "command" }, each)).toBe("/deploy");
     expect(await sourceText({ template: "{pair:t}" }, each)).toBe("1700000000");
     expect(await sourceText({ json: "nothing" }, each)).toBeUndefined();
+  });
+});
+
+describe("the event scope", () => {
+  const eventScope = {
+    event: {
+      project: "acme-shop",
+      adapter: "github",
+      source: "gh",
+      target: "octo/repo:pull:12",
+      event: "pull_request.opened",
+      body: { pull_request: { number: 12 }, issue: null },
+    },
+  };
+
+  it("reads the event's fields and its body", async () => {
+    expect(await render("{target}", eventScope)).toBe("octo/repo:pull:12");
+    expect(await render("{project}/{adapter}/{source}:{event}", eventScope)).toBe(
+      "acme-shop/github/gh:pull_request.opened",
+    );
+    expect(await render("{json:issue.number|pull_request.number|target}", eventScope)).toBe("12");
+    expect(await render("{json:missing}", eventScope)).toBeUndefined();
+    expect(await render("[{json:missing}]{target}", eventScope)).toBe("octo/repo:pull:12");
+  });
+
+  it("refuses what only a request has, and an event lookup in a request template", () => {
+    expect(() => parseTemplate("{header:x}", "event")).toThrow("an event template has no {header}");
+    expect(() => parseTemplate("{hmac:{target}}", "event")).toThrow(
+      "an event template has no {hmac:…}",
+    );
+    expect(() => parseTemplate("[{body}]", "event")).toThrow("has no {body}");
+    expect(() => parseTemplate("{target}")).toThrow("a request template has no {target}");
+    expect(() => parseTemplate("{hmac:{target}}")).toThrow("a request template has no {target}");
+    expect(parseTemplate("{json:a}", "event")).toEqual(parseTemplate("{json:a}"));
   });
 });

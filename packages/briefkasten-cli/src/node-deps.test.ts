@@ -1,9 +1,14 @@
 import { EventEmitter } from "node:events";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import {
   acceptTerms,
   ask,
+  exitOnClosedPipe,
+  localInstances,
   nodeDeps,
   pause,
   stopSignal,
@@ -41,6 +46,20 @@ function fakeProcess(): FakeProcess {
   };
   return process;
 }
+
+describe("exitOnClosedPipe", () => {
+  it("ends the process with 0 when the output's pipe closes, and throws any other error", () => {
+    const output = new EventEmitter();
+    const exits: number[] = [];
+    exitOnClosedPipe(output, (code) => exits.push(code));
+    output.emit("error", Object.assign(new Error("closed"), { code: "EPIPE" }));
+    expect(exits).toEqual([0]);
+    expect(() =>
+      output.emit("error", Object.assign(new Error("full"), { code: "ENOSPC" })),
+    ).toThrow("full");
+    expect(exits).toEqual([0]);
+  });
+});
 
 describe("ask", () => {
   it("asks only on a terminal", async () => {
@@ -146,5 +165,34 @@ describe("acceptTerms", () => {
         skill: "",
       }).io.acceptTerms(),
     ).toBe("no-terminal");
+  });
+});
+
+describe("localInstances", () => {
+  it("opens and serves a config with briefkasten's Node server", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bk-local-"));
+    const config = join(dir, "briefkasten.config.json");
+    await writeFile(config, JSON.stringify({ mode: "single" }));
+    const { openLocal, serveInstance } = localInstances([dir]);
+    const local = await openLocal(config);
+    try {
+      expect(await local.caller.call("projects.list", {})).toHaveProperty("projects");
+      expect(await local.secret("default", "none")).toBeUndefined();
+    } finally {
+      await local.close();
+    }
+    const served = await serveInstance({
+      configPath: config,
+      port: 0,
+      host: "127.0.0.1",
+      log: () => undefined,
+    });
+    try {
+      expect(served.main.port).toBeGreaterThan(0);
+      const answer = await fetch(`http://127.0.0.1:${served.main.port}/api/v1/projects`);
+      expect(answer.status).toBe(401);
+    } finally {
+      await served.close();
+    }
   });
 });

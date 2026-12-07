@@ -10,8 +10,7 @@ export const bitbucket = presetAdapter(
     id: "bitbucket",
     name: "Bitbucket Cloud",
     category: "code",
-    description:
-      "Pushes and pull requests from a Bitbucket Cloud repository.",
+    description: "Pushes and pull requests from a Bitbucket Cloud repository.",
     verification:
       "Bitbucket signs each delivery with HMAC-SHA256 of the body (`X-Hub-Signature: sha256=…`), keyed with the source's secret.",
     docs: "https://support.atlassian.com/bitbucket-cloud/docs/manage-webhooks/",
@@ -24,7 +23,10 @@ export const bitbucket = presetAdapter(
     spec: {
       verify: {
         scheme: "hmac",
-        signature: { from: { header: "x-hub-signature" }, format: { kind: "plain", prefix: "sha256=" } },
+        signature: {
+          from: { header: "x-hub-signature" },
+          format: { kind: "plain", prefix: "sha256=" },
+        },
       },
       event: { template: "{header:x-event-key}" },
       target: { template: "{json:repository.full_name}[:pr:{json:pullrequest.id}]" },

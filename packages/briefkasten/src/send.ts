@@ -78,7 +78,7 @@ export function builtSample(event: string, title: string, build: DeliveryBuilder
     title,
     delivery: async (context) => {
       const delivery = build();
-      return delivery.sign(delivery.payload, context);
+      return await delivery.sign(delivery.payload, context);
     },
   };
 }

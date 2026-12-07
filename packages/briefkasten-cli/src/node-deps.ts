@@ -1,3 +1,4 @@
+import { openLocal, serveInstance } from "@briefkasten/server/node";
 import { webSocketConnector } from "briefkasten";
 import { homedir } from "node:os";
 import { createInterface } from "node:readline";
@@ -15,6 +16,33 @@ export interface Terminal {
   };
   readonly stdout: NodeJS.WritableStream;
   readonly stderr: NodeJS.WritableStream;
+}
+
+/**
+ * A reader that stops early (`briefkasten events | head`) is not an error: the process ends with
+ * 0 when its output's pipe closes. Any other error of the output is thrown.
+ */
+export function exitOnClosedPipe(output: NodeJS.EventEmitter, exit: (code: number) => void): void {
+  output.on("error", (error: NodeJS.ErrnoException) => {
+    if (error.code !== "EPIPE") {
+      throw error;
+    }
+    exit(0);
+  });
+}
+
+/**
+ * The local instances the CLI opens (`--config`) and serves (`briefkasten server`): briefkasten's
+ * Node server, which resolves a config's adapters from `adapterDirs` too.
+ */
+export function localInstances(adapterDirs: readonly string[]): {
+  readonly openLocal: OpenLocal;
+  readonly serveInstance: ServeInstance;
+} {
+  return {
+    openLocal: (path) => openLocal(path, adapterDirs),
+    serveInstance: (options) => serveInstance({ ...options, adapterDirs }),
+  };
 }
 
 /** Asks one question on the terminal; nothing when standard input is not a terminal. */

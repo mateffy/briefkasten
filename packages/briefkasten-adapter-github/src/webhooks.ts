@@ -108,7 +108,7 @@ function hookEvents(entry: unknown): string[] {
 
 function repoPath(repo: string): string {
   const segments = repo.split("/");
-  const owner = segments[0] ?? "";
+  const owner = segments.slice(0, 1).join("");
   const name = segments.slice(1).join("/");
   return `${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
 }

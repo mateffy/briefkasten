@@ -12,8 +12,7 @@ export const teams = presetAdapter(
     id: "teams",
     name: "Microsoft Teams outgoing webhook",
     category: "chat",
-    description:
-      "Messages that mention a Microsoft Teams outgoing webhook.",
+    description: "Messages that mention a Microsoft Teams outgoing webhook.",
     verification:
       "Teams signs each delivery with HMAC-SHA256 of the body (`Authorization: HMAC …`), keyed with the base64-decoded security token Teams shows you.",
     docs: "https://learn.microsoft.com/microsoftteams/platform/webhooks-and-connectors/how-to/add-outgoing-webhook",
@@ -28,7 +27,10 @@ export const teams = presetAdapter(
         scheme: "hmac",
         key: "base64",
         encoding: "base64",
-        signature: { from: { header: "authorization" }, format: { kind: "plain", prefix: "HMAC " } },
+        signature: {
+          from: { header: "authorization" },
+          format: { kind: "plain", prefix: "HMAC " },
+        },
       },
       event: { template: "{json:type}", default: "message" },
       target: { template: "{json:conversation.id}" },

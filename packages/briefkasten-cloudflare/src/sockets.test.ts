@@ -47,6 +47,14 @@ class FakeSession implements StreamSession {
   ended(): StreamEnd | undefined {
     return this.endedBy;
   }
+
+  /** What the client sent, as the session got it. */
+  readonly received: string[] = [];
+
+  receive(text: string): Promise<void> {
+    this.received.push(text);
+    return Promise.resolve();
+  }
 }
 
 function event(id: string): StreamItem {
@@ -89,6 +97,8 @@ function fakeGateway(
     hooks: () => [],
     start: unused,
     reload: unused,
+    tick: unused,
+    prune: unused,
     close: unused,
     openStream: (request) => {
       requests.push(request);
@@ -300,13 +310,34 @@ describe("Sockets", () => {
     expect(hub.size()).toBe(0);
   });
 
-  it("leaves a socket open when its session ends without a reason", async () => {
+  it("closes a socket for the client to reconnect when its session ends without a reason", async () => {
     const gateway = fakeGateway();
     const { hub, state } = setup(gateway);
     await hub.open(new Request("https://inbox.example/api/v1/stream"));
     gateway.sessions[0]?.close();
     await tick();
-    expect(state.sockets[0]?.closedWith).toBeUndefined();
+    expect(state.sockets[0]?.closedWith).toEqual({ code: 1012, reason: "reconnect" });
+  });
+
+  it("hands a socket's messages to its session, and keeps the instance its hello named", async () => {
+    const gateway = fakeGateway();
+    const { hub, state } = setup(gateway);
+    await hub.open(new Request("https://inbox.example/api/v1/stream?receipts=1"));
+    const [socket] = state.sockets;
+    const [session] = gateway.sessions;
+    if (socket === undefined || session === undefined) {
+      throw new Error("a socket");
+    }
+    await hub.message(socket, '{"type":"receipts"}');
+    await hub.message(new FakeSocket(), "lost");
+    expect(session.received).toEqual(['{"type":"receipts"}']);
+    session.push({
+      kind: "hello",
+      hello: { instance: "i_abc", subscriber: "w", mode: "one", receipts: null, prefetch: null },
+    });
+    await tick();
+    await hub.restore();
+    expect(new URL(gateway.requests.at(-1)?.url ?? "").searchParams.get("instance")).toBe("i_abc");
   });
 
   it("ends the session of a socket that fails while an event is on its way", async () => {

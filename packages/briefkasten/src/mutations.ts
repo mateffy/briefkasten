@@ -6,6 +6,7 @@ import {
   type ProjectShape,
   type Route,
   type SourceShape,
+  type DeliveryPolicy,
   type TenantShape,
   type Token,
 } from "./model";
@@ -45,6 +46,12 @@ export type Mutation =
   | { readonly kind: "source.delete"; readonly project: string; readonly source: string }
   | { readonly kind: "routes.set"; readonly project: string; readonly routes: readonly Route[] }
   | { readonly kind: "token.create"; readonly name: string; readonly token: Token }
+  | {
+      readonly kind: "token.update";
+      readonly name: string;
+      /** A subscriber's new delivery policy. */
+      readonly delivery: DeliveryPolicy;
+    }
   | { readonly kind: "token.delete"; readonly name: string };
 
 /** How the keeper holds what a mutation brings: a secret, a token. */
@@ -55,6 +62,8 @@ export interface Keep<S, T> {
    */
   secret(value: string, project: string, source: string, at: number): S;
   token(token: Token): T;
+  /** The token with a new delivery policy. */
+  delivery(token: T, delivery: DeliveryPolicy): T;
 }
 
 function projectOf<S, T>(shape: TenantShape<S, T>, project: string): ProjectShape<S> {
@@ -171,6 +180,16 @@ export function applyMutation<S, T>(
         throw new BriefkastenError("conflict", `token ${mutation.name} exists`);
       }
       return { ...shape, tokens: { ...shape.tokens, [mutation.name]: keep.token(mutation.token) } };
+    }
+    case "token.update": {
+      const token = shape.tokens[mutation.name];
+      if (token === undefined) {
+        throw new BriefkastenError("not_found", `no token ${mutation.name}`);
+      }
+      return {
+        ...shape,
+        tokens: { ...shape.tokens, [mutation.name]: keep.delivery(token, mutation.delivery) },
+      };
     }
   }
   // token.delete, the one kind left.

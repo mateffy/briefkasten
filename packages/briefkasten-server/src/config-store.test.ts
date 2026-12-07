@@ -1,4 +1,4 @@
-import { canonicalJson, toBase64Url, type DesiredConfig } from "briefkasten";
+import { canonicalJson, toBase64Url, type DesiredConfig, type Token } from "briefkasten";
 import { describe, expect, it } from "vitest";
 import { pulledConfigSource, storeConfigSource } from "./config-store";
 import { UNLIMITED, settingsFor, tenant } from "./test-kit";
@@ -6,7 +6,7 @@ import { memoryStores } from "./memory";
 
 function config(name: string, version = 1): DesiredConfig {
   return {
-    schema: 2,
+    schema: 3,
     tenant: name,
     version,
     issuedAt: "2026-12-03T09:00:00.000Z",
@@ -63,12 +63,13 @@ describe("tenants the instance keeps itself", () => {
       secret: "s",
       at: 0,
     });
-    const token = {
-      scope: "subscribe" as const,
+    const token: Token = {
+      scope: "subscribe",
       project: null,
       filters: [],
       tokenSha256: "0".repeat(64),
       createdAt: "now",
+      delivery: { mode: "all", receipts: null },
     };
     await source.apply("t_a", { kind: "token.create", name: "laptop", token });
     await admin?.update("t_a", { plan: "pro" });
@@ -81,6 +82,14 @@ describe("tenants the instance keeps itself", () => {
         tokens: { laptop: token },
       },
     ]);
+    const one = {
+      mode: "one",
+      strategy: { kind: "random" },
+      prefetch: null,
+      receipts: null,
+    } as const;
+    await source.apply("t_a", { kind: "token.update", name: "laptop", delivery: one });
+    expect((await source.load()).tenants[0]?.tokens["laptop"]?.delivery).toEqual(one);
     expect(await admin?.replace(config("t_b", 7))).toBe(7);
     await admin?.delete("t_a");
     expect((await source.load()).tenants.map((each) => each.name)).toEqual(["t_b"]);

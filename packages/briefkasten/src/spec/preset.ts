@@ -8,15 +8,23 @@ import {
   type AdapterInstance,
   type AdapterSample,
   type EventsTable,
+  type SampleDelivery,
   type SecretDescriptor,
   type StartContext,
 } from "../adapter";
 import type { OptionField } from "../api-shapes";
 import type { SecretInput } from "../secrets";
-import { builtSample, flattenBuilders, type BuilderTree, type DeliveryBuilder } from "../send";
+import {
+  builtSample,
+  flattenBuilders,
+  type BuilderTree,
+  type DeliveryBuilder,
+  type WebhookDelivery,
+} from "../send";
 import { SpecInstance, type Checks, type Refine } from "./engine";
 import { GenericSpec, type GenericSpecInput } from "./schema";
 import { UnsignableError, signerOf } from "./signer";
+import { jsonText } from "./template";
 
 /**
  * Presets: an adapter as data. A preset is the spec with a provider's values, the inputs a person
@@ -140,8 +148,10 @@ export interface Extensions {
   readonly samples?: readonly AdapterSample[];
 }
 
-export interface PresetAdapter<Id extends string = string, Events extends EventsTable = EventsTable>
-  extends Adapter<PresetOptions> {
+export interface PresetAdapter<
+  Id extends string = string,
+  Events extends EventsTable = EventsTable,
+> extends Adapter<PresetOptions> {
   readonly id: Id;
   readonly events: Events;
   readonly preset: Preset<Id, Events>;
@@ -206,23 +216,27 @@ export function fixtureBuilders(preset: Preset): BuilderTree {
   }
   const tree: Record<string, DeliveryBuilder> = {};
   for (const fixture of preset.fixtures) {
-    tree[fixture.event] = () => ({
+    tree[fixture.event] = (): WebhookDelivery => ({
       adapter: preset.id,
       event: fixture.expect.event,
       payload: fixture.payload,
-      sign: (payload, context) => signer(payload, context, fixture.headers),
+      sign: (payload, context): Promise<SampleDelivery> =>
+        signer(payload, context, fixture.headers),
     });
   }
   return tree;
 }
 
 /** The inputs a source has, as text for templates (`{input:…}`). */
-function inputsOf(preset: Preset, options: Readonly<Record<string, unknown>>): Record<string, string> {
+function inputsOf(
+  preset: Preset,
+  options: Readonly<Record<string, unknown>>,
+): Record<string, string> {
   const inputs: Record<string, string> = {};
   for (const name of Object.keys(preset.inputs)) {
     const value = options[name];
     if (value !== undefined) {
-      inputs[name] = String(value);
+      inputs[name] = jsonText(value);
     }
   }
   return inputs;
@@ -247,7 +261,11 @@ export function presetAdapter<Id extends string, Events extends EventsTable>(
   const samples =
     extensions.samples ??
     [...flattenBuilders(deliveries)].map(([event, build]) =>
-      builtSample(event, preset.fixtures.find((each) => each.event === event)?.title ?? event, build),
+      builtSample(
+        event,
+        preset.fixtures.find((each) => each.event === event)?.title ?? event,
+        build,
+      ),
     );
   return {
     id: preset.id,
@@ -257,7 +275,9 @@ export function presetAdapter<Id extends string, Events extends EventsTable>(
     samples,
     optionsSchema,
     events: preset.events,
-    ...(preset.targetDescription === undefined ? {} : { targetDescription: preset.targetDescription }),
+    ...(preset.targetDescription === undefined
+      ? {}
+      : { targetDescription: preset.targetDescription }),
     ...(preset.custom === true ? { arbitraryEvents: true } : {}),
     secret: preset.secret,
     create: (options, context): AdapterInstance => {
@@ -273,7 +293,9 @@ export function presetAdapter<Id extends string, Events extends EventsTable>(
       });
       return {
         handleWebhook: (request, delivery) => engine.handleWebhook(request, delivery),
-        ...(extensions.actions === undefined ? {} : { actions: extensions.actions(options, context) }),
+        ...(extensions.actions === undefined
+          ? {}
+          : { actions: extensions.actions(options, context) }),
         ...(extensions.start === undefined ? {} : { start: extensions.start(options, context) }),
       };
     },
@@ -285,16 +307,28 @@ export function presetAdapter<Id extends string, Events extends EventsTable>(
  * with its typed delivery builders (`stripe.events["invoice.paid"]()`): the adapter's, or the
  * code's own tree, typed as the code wrote it.
  */
-export function presetBuilder<Id extends string, Events extends EventsTable, Tree extends BuilderTree>(
+export function presetBuilder<
+  Id extends string,
+  Events extends EventsTable,
+  Tree extends BuilderTree,
+>(
   adapter: PresetAdapter<Id, Events>,
   deliveries: Tree,
 ): ((
   input: PresetOptions & { readonly secrets: readonly SecretInput[] },
 ) => AdapterBinding<Id, Events>) & { readonly events: Tree } {
   return Object.assign(
-    (input: PresetOptions & { readonly secrets: readonly SecretInput[] }): AdapterBinding<Id, Events> => {
+    (
+      input: PresetOptions & { readonly secrets: readonly SecretInput[] },
+    ): AdapterBinding<Id, Events> => {
       const { secrets, ...options } = input;
-      return defineBinding({ id: adapter.id, events: adapter.events, options, secrets, definition: adapter });
+      return defineBinding({
+        id: adapter.id,
+        events: adapter.events,
+        options,
+        secrets,
+        definition: adapter,
+      });
     },
     { events: deliveries },
   );

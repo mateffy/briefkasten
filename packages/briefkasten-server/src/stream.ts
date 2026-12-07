@@ -1,14 +1,18 @@
 import {
+  decodeClientMessage,
   matchesFilters,
   messageOf,
   type BriefkastenEvent,
-  type Delivery,
   type EventStore,
   type StoredEvent,
   type StreamEnd,
   type StreamEvent,
   type StreamItem,
 } from "briefkasten";
+import { deliveredRow } from "./delivery/sent";
+import { logAfter } from "./log-after";
+import type { DeliveryDriver } from "./delivery/driver";
+import type { ConnectionId } from "./delivery/effects";
 
 /**
  * The live side of the stream: open sessions, and an event's way to each that wants it. The
@@ -17,7 +21,6 @@ import {
  */
 
 /** How many stored events a catch-up reads at a time. */
-const PAGE = 200;
 
 export interface LiveEntry {
   readonly event: StoredEvent;
@@ -32,6 +35,8 @@ export interface Listener {
   push(entry: LiveEntry): void;
   /** Ends the session: its tenant was suspended or deleted. */
   end(reason: StreamEnd): void;
+  /** Closes the session so its client reconnects (its subscriber's delivery policy changed). */
+  reset(): void;
 }
 
 export class Fanout {
@@ -61,6 +66,15 @@ export class Fanout {
       }
     }
     return count;
+  }
+
+  /** Closes a subscriber's open sessions: its clients reconnect under its new policy. */
+  reset(tenant: string, subscriber: string): void {
+    for (const listener of this.listeners) {
+      if (listener.tenant === tenant && listener.subscriber === subscriber) {
+        listener.reset();
+      }
+    }
   }
 
   /** Ends every open session of a tenant, saying why. */
@@ -120,12 +134,15 @@ export interface SessionDeps {
   readonly now: () => number;
   readonly log: (message: string) => void;
   /** Counts a delivery to a subscriber in the meter. */
-  readonly delivered: (event: StoredEvent) => void;
+  /** Meters one send to a subscriber (`redelivery`: it was asked for again). */
+  readonly delivered: (event: StoredEvent, subscriber: string, redelivery: boolean) => void;
 }
 
 export interface StreamSession {
   readonly items: AsyncIterable<StreamItem>;
   close(): void;
+  /** A message from the client (receipts, extends); anything else is ignored. */
+  receive(text: string): Promise<void>;
   /**
    * Why the gateway ended the session itself (its tenant was suspended or deleted), once it has;
    * a runtime closes the connection with that (a WebSocket with `WS_CLOSE[reason]`).
@@ -155,6 +172,9 @@ export function openSession(deps: SessionDeps, request: SessionRequest): StreamS
       endedBy = reason;
       close();
     },
+    reset: () => {
+      close();
+    },
   });
 
   const record = (entry: LiveEntry): void => {
@@ -163,21 +183,23 @@ export function openSession(deps: SessionDeps, request: SessionRequest): StreamS
       return;
     }
     const now = deps.now();
-    deps.delivered(entry.event);
+    deps.delivered(entry.event, subscriber, entry.redelivery);
     void deps.store
       .deliveries(request.tenant, entry.event.id)
-      .then((log) => {
-        const delivery: Delivery = {
-          subscriber,
-          attempt: log.filter((each) => each.subscriber === subscriber).length + 1,
-          at: new Date(now).toISOString(),
-          status: "delivered",
-          latencyMs: Math.max(0, now - Date.parse(entry.event.at)),
-          error: null,
-          redelivery: entry.redelivery,
-        };
-        return deps.store.recordDelivery(request.tenant, entry.event.id, delivery);
-      })
+      .then((log) =>
+        deps.store.recordDelivery(
+          request.tenant,
+          entry.event.id,
+          deliveredRow({
+            event: entry.event,
+            subscriber,
+            instance: null,
+            attempt: log.filter((each) => each.subscriber === subscriber).length + 1,
+            now,
+            redelivery: entry.redelivery,
+          }),
+        ),
+      )
       .catch((error: unknown) => {
         deps.log(`recording a delivery failed: ${messageOf(error)}`);
       });
@@ -186,20 +208,16 @@ export function openSession(deps: SessionDeps, request: SessionRequest): StreamS
   async function* items(): AsyncGenerator<StreamItem> {
     const seen = new Set<string>();
     try {
-      let cursor = request.since;
-      while (cursor !== undefined) {
-        const page = await deps.store.after(request.tenant, cursor, PAGE);
-        if (!page.found) {
-          yield { kind: "gap", since: cursor };
+      const catchUp =
+        request.since === undefined ? [] : logAfter(deps.store, request.tenant, request.since);
+      for await (const item of catchUp) {
+        if (item.kind === "gap") {
+          yield item;
+        } else if (wants(item.event)) {
+          seen.add(item.event.id);
+          record({ event: item.event, redelivery: false });
+          yield { kind: "event", event: streamEvent(item.event) };
         }
-        for (const event of page.events) {
-          if (wants(event)) {
-            seen.add(event.id);
-            record({ event, redelivery: false });
-            yield { kind: "event", event: streamEvent(event) };
-          }
-        }
-        cursor = page.events.length === PAGE ? page.events.at(-1)?.id : undefined;
       }
       // `closed` changes in `close`, which another caller runs while this waits.
       for (;;) {
@@ -229,5 +247,128 @@ export function openSession(deps: SessionDeps, request: SessionRequest): StreamS
     wake?.();
   }
 
-  return { items: items(), close, ended: () => endedBy };
+  return { items: items(), close, receive: () => Promise.resolve(), ended: () => endedBy };
+}
+
+export interface DispatchedRequest {
+  readonly tenant: string;
+  readonly subscriber: string;
+  readonly connection: ConnectionId;
+  readonly instance: string;
+  readonly prefetch: number | null;
+  /** The client's own filters and project, and what the principal may see. */
+  readonly wants: (event: BriefkastenEvent) => boolean;
+  /** Mode `all` only: the stored events after this id are its catch-up. */
+  readonly since?: string;
+  /** Mode `all` with receipts: the session's own catch-up and live events go through the driver. */
+  readonly catchUp: boolean;
+}
+
+/**
+ * Opens a session of a subscriber the dispatcher sends to (mode `one`, or receipts): it is only a
+ * connection; the driver decides what it gets. In mode `all` with receipts it reads its own
+ * catch-up after `since` and hands each event to the driver, which tracks it for this instance.
+ */
+export function openDispatchedSession(
+  deps: { readonly store: EventStore; readonly fanout: Fanout; readonly driver: DeliveryDriver },
+  request: DispatchedRequest,
+): StreamSession {
+  const queue: StreamItem[] = [];
+  let endedBy: StreamEnd | undefined;
+  let wake: (() => void) | undefined;
+  let closed = false;
+  const remove = deps.fanout.add({
+    tenant: request.tenant,
+    subscriber: request.subscriber,
+    // The driver sends this session its events; the fanout only ends it.
+    wants: () => false,
+    push: () => undefined,
+    end: (reason) => {
+      endedBy = reason;
+      close();
+    },
+    reset: () => {
+      close();
+    },
+  });
+
+  function close(): void {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    remove();
+    wake?.();
+    void deps.driver.disconnect(request.connection);
+  }
+
+  const opened = deps.driver.connect(
+    {
+      connection: request.connection,
+      tenant: request.tenant,
+      subscriber: request.subscriber,
+      instance: request.instance,
+      prefetch: request.prefetch,
+      wants: request.wants,
+    },
+    {
+      push: (item) => {
+        queue.push(item);
+        wake?.();
+      },
+    },
+  );
+
+  async function catchUp(since: string): Promise<void> {
+    for await (const item of logAfter(deps.store, request.tenant, since)) {
+      if (closed) {
+        return;
+      }
+      if (item.kind === "gap") {
+        queue.push(item);
+      } else if (request.wants(item.event)) {
+        await deps.driver.offerTo(request.connection, item.event);
+      }
+    }
+  }
+
+  async function* items(): AsyncGenerator<StreamItem> {
+    try {
+      await opened;
+      if (request.catchUp && request.since !== undefined) {
+        await catchUp(request.since);
+      }
+      // `closed` changes in `close`, which another caller runs while this waits.
+      for (;;) {
+        const item = queue.shift();
+        if (item !== undefined) {
+          yield item;
+        } else if (closed) {
+          break;
+        } else {
+          await new Promise<void>((resolve) => {
+            wake = resolve;
+          });
+          wake = undefined;
+        }
+      }
+    } finally {
+      close();
+    }
+  }
+
+  return {
+    items: items(),
+    close,
+    receive: async (text) => {
+      const message = decodeClientMessage(text);
+      if (message !== undefined && !closed) {
+        await deps.driver.receive(
+          { tenant: request.tenant, subscriber: request.subscriber, instance: request.instance },
+          message,
+        );
+      }
+    },
+    ended: () => endedBy,
+  };
 }

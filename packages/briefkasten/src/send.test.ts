@@ -97,16 +97,22 @@ describe("randomFields", () => {
   });
 });
 
+/** A builder of an empty delivery. */
+const build = (): WebhookDelivery => ({
+  adapter: "acme",
+  event: "x",
+  payload: {},
+  sign: () => Promise.resolve({ headers: {}, body: "" }),
+});
+
 describe("flattenBuilders", () => {
   it("names nested camelCase builders in snake case, and any other name as it is", () => {
-    const build = (): WebhookDelivery => ({
-      adapter: "acme",
-      event: "x",
-      payload: {},
-      sign: () => Promise.resolve({ headers: {}, body: "" }),
-    });
     expect([
-      ...flattenBuilders({ pullRequest: { opened: build }, "orders/create": build, public: { "orders.INSERT": build } }).keys(),
+      ...flattenBuilders({
+        pullRequest: { opened: build },
+        "orders/create": build,
+        public: { "orders.INSERT": build },
+      }).keys(),
     ]).toEqual(["pull_request.opened", "orders/create", "public.orders.INSERT"]);
   });
 });

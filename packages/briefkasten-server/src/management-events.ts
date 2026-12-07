@@ -89,13 +89,15 @@ export function eventAndTenantHandlers(
       if (event.held) {
         await store.release(tenant.name, event.id);
       }
-      const queued = deps.fanout.publish(
-        { ...event, held: false },
-        {
+      const released = { ...event, held: false };
+      const subscriber = input.subscriber === undefined ? {} : { subscriber: input.subscriber };
+      const queued =
+        deps.fanout.publish(released, { redelivery: !event.held, ...subscriber }) +
+        (await deps.driver.offer(released, {
           redelivery: !event.held,
-          ...(input.subscriber === undefined ? {} : { subscriber: input.subscriber }),
-        },
-      );
+          direct: true,
+          ...subscriber,
+        }));
       return { queued };
     },
     "events.emit": async (input, context) => {
@@ -181,6 +183,7 @@ export function eventAndTenantHandlers(
       await tenants.delete(input.tenant);
       deps.fanout.closeTenant(input.tenant, "deleted");
       await store.dropTenant(input.tenant);
+      await deps.delivery.dropTenant(input.tenant);
       deps.budget.forget(input.tenant);
       await deps.reload();
       return { deleted: true };

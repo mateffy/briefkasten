@@ -8,6 +8,7 @@ type Shape = TenantShape<{ readonly ref: string }, string>;
 const keep: Keep<{ readonly ref: string }, string> = {
   secret: (value, project, source, at) => ({ ref: `${project}/${source}@${at}=${value}` }),
   token: (token) => token.tokenSha256,
+  delivery: (token, delivery) => `${token}+${delivery.mode}`,
 };
 
 const token: Token = {
@@ -16,6 +17,7 @@ const token: Token = {
   filters: [],
   tokenSha256: "a".repeat(64),
   createdAt: "now",
+  delivery: { mode: "all", receipts: null },
 };
 
 const start: Shape = {
@@ -148,5 +150,25 @@ describe("applyMutation", () => {
   it("leaves the given shape as it was", () => {
     apply({ kind: "project.delete", project: "app" });
     expect(Object.keys(start.projects)).toEqual(["app"]);
+  });
+});
+
+describe("token.update", () => {
+  it("gives a token a new delivery policy, and refuses one that is not there", () => {
+    const shape: Shape = { projects: {}, tokens: { workers: "hash" } };
+    const one = {
+      mode: "one",
+      strategy: { kind: "round-robin" },
+      prefetch: null,
+      receipts: null,
+    } as const;
+    expect(
+      applyMutation(shape, { kind: "token.update", name: "workers", delivery: one }, keep).tokens,
+    ).toEqual({
+      workers: "hash+one",
+    });
+    expect(() =>
+      applyMutation(shape, { kind: "token.update", name: "nobody", delivery: one }, keep),
+    ).toThrow(BriefkastenError);
   });
 });

@@ -54,8 +54,11 @@ export function rotatedSecrets<S>(
 ): StoredSecret<S>[] {
   const until = now + graceSeconds * MS_PER_SECOND;
   const kept = secrets.flatMap((secret): StoredSecret<S>[] => {
-    const expires = secret.expiresAt === null ? until : Math.min(Date.parse(secret.expiresAt), until);
-    return expires > now ? [{ value: secret.value, expiresAt: new Date(expires).toISOString() }] : [];
+    const expires =
+      secret.expiresAt === null ? until : Math.min(Date.parse(secret.expiresAt), until);
+    return expires > now
+      ? [{ value: secret.value, expiresAt: new Date(expires).toISOString() }]
+      : [];
   });
   return [{ value: fresh, expiresAt: null }, ...kept];
 }

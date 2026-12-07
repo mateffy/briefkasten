@@ -51,7 +51,10 @@ describe("github samples", () => {
 describe("github builders, embedded", () => {
   it("every builder's delivery, sent signed, is verified by an embedded app and runs its handlers", async () => {
     const secret = "whsec_github";
-    const hooks = briefkasten({ sources: { gh: github({ secrets: [secret] }) }, log: () => undefined });
+    const hooks = briefkasten({
+      sources: { gh: github({ secrets: [secret] }) },
+      log: () => undefined,
+    });
     const titles: string[] = [];
     const events: string[] = [];
     hooks.on("gh:pull_request.opened", (event) => {

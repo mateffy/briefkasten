@@ -1,4 +1,5 @@
 import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { envFileCandidates, loadEnvFile } from "./envfile";
@@ -69,6 +70,11 @@ describe("loadEnvFile", () => {
 
   it("returns 0 and does not throw when the file is missing", async () => {
     expect(await loadEnvFile("/nonexistent/bk/.env")).toBe(0);
+  });
+
+  it("throws any other error reading the file", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bk-env-"));
+    await expect(loadEnvFile(dir)).rejects.toMatchObject({ code: "EISDIR" });
   });
 });
 

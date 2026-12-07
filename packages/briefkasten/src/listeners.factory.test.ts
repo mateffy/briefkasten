@@ -24,4 +24,11 @@ describe("listen()", () => {
     expect(definition.on).toBe("github");
     expect(definition.event).toBeUndefined();
   });
+
+  it("names a listener of no addresses by nothing, and matches it to nothing", () => {
+    const definition = listen([], { run: () => undefined });
+    expect(definition.on).toEqual([]);
+    expect(definition.event).toBeUndefined();
+    expect(definition.name).toBe("");
+  });
 });

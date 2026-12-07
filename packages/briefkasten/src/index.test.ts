@@ -21,6 +21,7 @@ describe("briefkasten barrel", () => {
       "eventAddress",
       "env",
       "run",
+      "instanceId",
     ]) {
       expect(name in briefkasten).toBe(true);
     }

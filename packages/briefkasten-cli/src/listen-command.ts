@@ -1,12 +1,15 @@
 import {
+  configSubscriber,
   BriefkastenError,
   createBriefkastenClient,
+  exitFailure,
+  instanceId,
   loadConfigFile,
   messageOf,
   recordOf,
   runForEvent,
   type BriefkastenEvent,
-  type ConfigDocument,
+  type Delivered,
 } from "briefkasten";
 import type { CommandDef } from "citty";
 import {
@@ -29,6 +32,10 @@ import { countOf, durationOf, sinceOf, type Since } from "./values";
  * (`--timeout`, exit 124), and says on standard error once it is connected, so a caller knows
  * from when on nothing is missed.
  *
+ * With `--ack` it takes part in delivery receipts: an event is `done` once printed, or once its
+ * `--exec` command exits 0; any other exit is `failed`, with the exit code and the tail of its
+ * stderr. A subscriber with receipts refuses a listener without `--ack`.
+ *
  * Standard output carries only the events (one JSON object per line, or one text line each).
  * Standard error carries the status lines: with the JSON format each is a JSON object with a
  * `type` (`ready`, `gap`, `error`, `timeout`), with the text format a `briefkasten: …` line.
@@ -45,16 +52,6 @@ export const BEFORE_EVERYTHING = "0";
 
 /** How many events one page of the history holds, when `--since` looks for a moment. */
 const PAGE = 200;
-
-/** The one subscribe token a config gives as a value. */
-export function documentToken(document: ConfigDocument): string | undefined {
-  const plain = Object.values(document.tokens ?? {}).flatMap((token) =>
-    token.scope === "subscribe" && "token" in token && typeof token.token === "string"
-      ? [token.token]
-      : [],
-  );
-  return plain.length === 1 ? plain[0] : undefined;
-}
 
 /** Where to stream from and with which token: the target's URL, or the local config's gateway. */
 export async function streamEndpoint(
@@ -77,7 +74,7 @@ export async function streamEndpoint(
   const { document } = await loadConfigFile(target.config);
   return {
     url: server ?? document.server.publicUrl ?? `http://localhost:${document.server.port}`,
-    token: given ?? documentToken(document),
+    token: given ?? configSubscriber(document)?.token,
   };
 }
 
@@ -137,6 +134,12 @@ export interface ListenOptions {
   readonly exec?: string | undefined;
   /** Text lines instead of JSON. */
   readonly plain: boolean;
+  /** Take part in delivery receipts (`--ack`). */
+  readonly ack?: boolean | undefined;
+  /** This listener's instance id (`--instance`, `BRIEFKASTEN_INSTANCE`). */
+  readonly instance?: string | undefined;
+  /** A lower prefetch than the subscriber's (`--prefetch`; 1 with `--once` or `--count`). */
+  readonly prefetch?: number | undefined;
 }
 
 /** Streams events until the count is reached, the time runs out, or the person stops it. */
@@ -157,6 +160,9 @@ export async function listen(deps: Deps, options: ListenOptions): Promise<void> 
     ...(options.project === undefined ? {} : { project: options.project }),
     ...(options.transport === undefined ? {} : { transport: options.transport }),
     ...(options.since === undefined ? {} : { since: options.since }),
+    receipts: options.ack === true,
+    ...(options.instance === undefined ? {} : { instance: options.instance }),
+    ...(options.prefetch === undefined ? {} : { prefetch: options.prefetch }),
     onOpen: () => {
       if (!ready) {
         ready = true;
@@ -177,8 +183,8 @@ export async function listen(deps: Deps, options: ListenOptions): Promise<void> 
     },
   });
   let seen = 0;
-  for await (const event of client.listen(...options.filters)) {
-    await handle(deps, event, options, notice);
+  for await (const delivered of client.listen(...options.filters)) {
+    await handle(deps, delivered, options, notice);
     seen += 1;
     if (options.count !== undefined && seen >= options.count) {
       return;
@@ -224,7 +230,21 @@ export function listenCommand(deps: Deps): CommandDef {
       },
       transport: {
         type: "string",
-        description: "sse (default), websocket, or auto (a WebSocket, else SSE)",
+        description: "sse (default; auto with --ack), websocket, or auto (a WebSocket, else SSE)",
+      },
+      ack: {
+        type: "boolean",
+        description:
+          "Send delivery receipts: done once printed or once --exec exits 0, failed (with the exit code and stderr's tail) otherwise",
+      },
+      instance: {
+        type: "string",
+        description:
+          "This listener's instance id, stable across restarts (default BRIEFKASTEN_INSTANCE, else the gateway names one)",
+      },
+      prefetch: {
+        type: "string",
+        description: "At most this many events in flight (lower than the subscriber's)",
       },
     },
     run: async ({ args }) => {
@@ -241,6 +261,10 @@ export function listenCommand(deps: Deps): CommandDef {
         }
         const timeout = text(record, "timeout");
         const since = text(record, "since");
+        const ack = record["ack"] === true;
+        const count = counted ?? (record["once"] === true ? 1 : undefined);
+        const instance = instanceId(text(record, "instance"), deps.env);
+        const prefetch = countOf(text(record, "prefetch"), "prefetch", "events");
         await listen(deps, {
           url: endpoint.url,
           token: endpoint.token,
@@ -249,15 +273,20 @@ export function listenCommand(deps: Deps): CommandDef {
             .map((each) => each.trim())
             .filter((each) => each !== ""),
           project: text(record, "project"),
-          transport: transportOf(text(record, "transport")),
+          transport: transportOf(text(record, "transport") ?? (ack ? "auto" : undefined)),
           since:
             since === undefined
               ? undefined
               : await startOf(deps, flags, sinceOf(since, deps.now())),
-          count: counted ?? (record["once"] === true ? 1 : undefined),
+          count,
           timeoutMs: timeout === undefined ? undefined : durationOf(timeout, "timeout"),
           exec: text(record, "exec"),
           plain: text(record, "format") === "text",
+          ack,
+          instance,
+          // With --ack, a listener that stops after some events takes one at a time: none is
+          // left to time out. Without it the stream is as it always was.
+          prefetch: prefetch ?? (ack && count !== undefined ? 1 : undefined),
         });
       });
     },
@@ -267,21 +296,26 @@ export function listenCommand(deps: Deps): CommandDef {
 /** Says how a command run for an event went, as a status line. */
 type Notice = (type: string, words: string, fields?: Record<string, unknown>) => void;
 
+/** Prints an event or runs the command for it; with `--ack`, the outcome is its receipt. */
 async function handle(
   deps: Deps,
-  event: BriefkastenEvent,
+  delivered: Delivered<BriefkastenEvent>,
   options: Pick<ListenOptions, "exec" | "plain">,
   notice: Notice,
 ): Promise<void> {
+  const { event } = delivered;
   const command = options.exec;
   if (command === undefined) {
     deps.io.out(options.plain ? eventLine(event) : JSON.stringify(event));
+    delivered.ack();
     return;
   }
-  const result = await runForEvent(command, event);
+  // A revoked or expired delivery stops its command.
+  const result = await runForEvent(command, event, { signal: delivered.signal });
   const fields = { event: event.id, name: event.event, exitCode: result.exitCode };
   if (result.ok) {
     notice("exec", `ran "${command}" for ${event.event} (exit 0)`, fields);
+    delivered.ack();
   } else {
     const output = result.stderr || result.stdout;
     notice(
@@ -289,5 +323,6 @@ async function handle(
       `"${command}" failed (exit ${String(result.exitCode)}) for ${event.event}: ${output}`,
       { ...fields, output },
     );
+    delivered.nack({ error: exitFailure(`"${command}"`, result.exitCode, output) });
   }
 }

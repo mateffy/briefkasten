@@ -2,7 +2,10 @@ import type { z } from "zod";
 import type { ActionCaller, Adapter, AdapterBinding, EventsTable } from "./adapter";
 import { actionCallers } from "./actions";
 import { createBriefkastenClient } from "./client";
+import { concurrencyOf, eachAtOnce, exitFailure, settleBy, type Delivered } from "./receipts";
+import type { ReceiptError } from "./protocol";
 import {
+  configSubscriber,
   parseDocument,
   type ConfigDocument,
   type ConfigDocumentInput,
@@ -10,6 +13,7 @@ import {
 } from "./document";
 import { Dispatcher } from "./dispatcher";
 import { ConfigError } from "./errors";
+import { instanceId } from "./instance";
 import type { BriefkastenEvent } from "./events";
 import { runForEvent, type RunOptions, type RunResult } from "./exec";
 import {
@@ -123,6 +127,23 @@ export interface RunAppOptions {
   readonly once?: boolean;
   /** Aborting ends the stream and drains in-flight listeners. */
   readonly signal?: AbortSignal;
+  /**
+   * Take part in delivery receipts: an event is `done` once its handlers and listeners ran
+   * without throwing (an `exec` listener exiting 0), else `failed` with the error (an exec's exit
+   * code and the tail of its stderr). Events run up to `concurrency` at once. Default: whether
+   * the config's own subscriber has receipts, when `run` connects with its token.
+   */
+  readonly receipts?: boolean;
+  /** This instance's id (default `BRIEFKASTEN_INSTANCE`, else the gateway names one). */
+  readonly instance?: string;
+  /** A lower prefetch for this instance than the subscriber's. */
+  readonly prefetch?: number;
+  /** With receipts, how many events run at once (default: the prefetch, else 10). */
+  readonly concurrency?: number;
+  /** With receipts, a handler or listener that runs longer is failed (default 10 × the timeout). */
+  readonly maxRunMs?: number;
+  /** Scrubs a failure's error before its receipt carries it. */
+  readonly redactError?: (error: unknown) => ReceiptError;
 }
 
 export interface BriefkastenApp<B extends AnyBinding> {
@@ -227,9 +248,8 @@ async function executeListener(
     context.log.info(`ran \`${printable}\` (exit 0)`);
     return;
   }
-  context.log.error(
-    `\`${printable}\` failed (exit ${result.exitCode}): ${result.stderr.trim() || result.stdout.trim()}`,
-  );
+  // The runner logs it; with receipts, the exit code and stderr's tail are the failure.
+  throw exitFailure(`\`${printable}\``, result.exitCode, result.stderr || result.stdout);
 }
 
 function sourceDocument(binding: AnyBinding): SourceDocument {
@@ -237,7 +257,9 @@ function sourceDocument(binding: AnyBinding): SourceDocument {
     adapter: binding.id,
     options: { ...binding.options },
     secrets: binding.secrets.map((secret) =>
-      secret.expiresAt === null ? secret.value : { value: secret.value, expiresAt: secret.expiresAt },
+      secret.expiresAt === null
+        ? secret.value
+        : { value: secret.value, expiresAt: secret.expiresAt },
     ),
   };
 }
@@ -272,16 +294,6 @@ function buildSources(
     record[binding.id] = facade;
   }
   return record;
-}
-
-/** The one subscriber token a config gives as a value, which `run` connects with. */
-function onlyToken(document: ConfigDocument): string | undefined {
-  const plain = Object.values(document.tokens ?? {}).flatMap((token) =>
-    token.scope === "subscribe" && "token" in token && typeof token.token === "string"
-      ? [token.token]
-      : [],
-  );
-  return plain.length === 1 ? plain[0] : undefined;
 }
 
 /**
@@ -326,14 +338,14 @@ export function defineBriefkasten<const I extends DefineBriefkastenInput>(
     }
     onLogHandler(message);
   };
-  const dispatcher = new Dispatcher((name, event) =>
+  const dispatcher = new Dispatcher((name, event, signal) =>
     buildContext({
       event,
       adapters,
       name,
       log: loggerFor(name, writeLog),
-      signal: new AbortController().signal,
-      run: (command, runOptions) => runForEvent(command, event, runOptions),
+      signal,
+      run: (command, runOptions) => runForEvent(command, event, { signal, ...runOptions }),
     }),
   );
   const typedSources = buildSources(bindings, dispatcher);
@@ -410,7 +422,8 @@ export function defineBriefkasten<const I extends DefineBriefkastenInput>(
       }
       const url =
         options?.url ?? document.server.publicUrl ?? `http://localhost:${document.server.port}`;
-      const token = options?.token ?? onlyToken(document);
+      const own = configSubscriber(document);
+      const token = options?.token ?? own?.token;
       if (token === undefined) {
         throw new ConfigError(
           "briefkasten: run() needs a subscriber token (give one subscribe token as a value in the config, or pass --token)",
@@ -432,20 +445,52 @@ export function defineBriefkasten<const I extends DefineBriefkastenInput>(
           ...activeListeners.flatMap((listener) => listener.patterns),
         ]),
       ];
+      // The config's own subscriber says whether it has receipts, when run connects with its token.
+      const ownPolicy = options?.token === undefined ? own?.delivery : undefined;
+      const receipts =
+        options?.receipts ?? (ownPolicy !== undefined && ownPolicy.receipts !== null);
+      const instance = instanceId(options?.instance);
       const client = createBriefkastenClient({
         url,
         token,
         ...(options?.signal === undefined ? {} : { signal: options.signal }),
+        receipts,
+        ...(instance === undefined ? {} : { instance }),
+        ...(options?.prefetch === undefined ? {} : { prefetch: options.prefetch }),
+        ...(options?.maxRunMs === undefined ? {} : { maxRunMs: options.maxRunMs }),
+        ...(options?.redactError === undefined ? {} : { redactError: options.redactError }),
       });
-      for await (const event of client.listen(...patterns)) {
-        runner.handle(event);
-        await dispatcher.dispatch(event);
-        if (options?.once === true) {
-          await runner.drain();
-          return;
+      /** One event through the listeners and handlers; with receipts, its outcome is its receipt. */
+      const handle = async (delivered: Delivered<BriefkastenEvent>): Promise<void> => {
+        // A revoke or `maxRunMs` stops the event's work; so does stopping `run`, once the client
+        // gave the running work its time to finish (`drainMs`).
+        const work = new AbortController();
+        delivered.signal.addEventListener("abort", () => {
+          work.abort(delivered.signal.reason);
+        });
+        const listened = runner.handle(delivered.event, work.signal);
+        let failure: unknown;
+        try {
+          await dispatcher.dispatch(delivered.event, work.signal);
+        } catch (error) {
+          failure = error;
         }
+        if (receipts) {
+          const [failed] = await listened;
+          settleBy(delivered, failure ?? failed);
+        } else if (failure !== undefined) {
+          throw failure;
+        }
+      };
+      const stopped = await eachAtOnce(
+        client.listen(...patterns),
+        concurrencyOf({ receipts, concurrency: options?.concurrency, prefetch: options?.prefetch }),
+        handle,
+        { stop: () => options?.once === true, drain: () => runner.drain() },
+      );
+      if (!stopped) {
+        await runner.close();
       }
-      await runner.close();
     },
   };
 }

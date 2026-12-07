@@ -10,8 +10,10 @@ import {
   newSecret,
   signingSecret,
   DEFAULT_GRACE_SECONDS,
+  DEFAULT_DELIVERY,
 } from "briefkasten";
 
+import { checkDelivery, deliveryHandlers, subscriberOf } from "./management-delivery";
 import { eventAndTenantHandlers } from "./management-events";
 import {
   scopeOf,
@@ -258,9 +260,10 @@ export function createHandlers(deps: ManagementDeps): Handlers {
       );
       const resolved = await Promise.all(named.map((id) => deps.adapters.resolve(id)));
       const byId = new Map(
-        [...(await deps.adapters.list()), ...resolved.flatMap((each) => (each === undefined ? [] : [each]))].map(
-          (adapter) => [adapter.id, adapter],
-        ),
+        [
+          ...(await deps.adapters.list()),
+          ...resolved.flatMap((each) => (each === undefined ? [] : [each])),
+        ].map((adapter) => [adapter.id, adapter]),
       );
       return { adapters: [...byId.values()].map(adapterView) };
     },
@@ -310,6 +313,10 @@ export function createHandlers(deps: ManagementDeps): Handlers {
       if (tenant.tokens[input.name] !== undefined) {
         throw new BriefkastenError("conflict", `a token named ${input.name} exists`);
       }
+      const delivery = subscriber ? (input.delivery ?? DEFAULT_DELIVERY) : null;
+      if (delivery !== null) {
+        checkDelivery(tenant, delivery);
+      }
       const token = base62Token(subscriber ? "bk_sub" : "bk_pat", deps.runtime.random);
       const kept = {
         scope: subscriber ? ("subscribe" as const) : ("manage" as const),
@@ -317,12 +324,21 @@ export function createHandlers(deps: ManagementDeps): Handlers {
         filters: input.filters ?? [],
         tokenSha256: await sha256Hex(token),
         createdAt: new Date(deps.runtime.now()).toISOString(),
+        delivery,
       };
       await change(tenant, { kind: "token.create", name: input.name, token: kept });
       const view = tokenView(input.name, kept);
       return view.kind === "subscriber"
         ? { ...view, token, streamUrl: streamUrlOf(deps.state().settings, tenant.name) }
         : { ...view, token };
+    },
+    "tokens.update": async (input, context) => {
+      const tenant = tenantFor(context);
+      checkUnlimited(context);
+      const token = subscriberOf(tenant, input.id);
+      checkDelivery(tenant, input.delivery);
+      await change(tenant, { kind: "token.update", name: input.id, delivery: input.delivery });
+      return tokenView(input.id, { ...token, delivery: input.delivery });
     },
     "tokens.delete": async (input, context) => {
       const tenant = tenantFor(context);
@@ -334,5 +350,6 @@ export function createHandlers(deps: ManagementDeps): Handlers {
       return { deleted: true };
     },
     ...eventAndTenantHandlers(deps, shared),
+    ...deliveryHandlers(deps, shared),
   };
 }

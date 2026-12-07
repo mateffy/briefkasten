@@ -1,11 +1,16 @@
 import {
+  RECEIPTS_SUFFIX,
+  STREAM_PARAMS,
   WS_BEARER_PREFIX,
   WS_CLOSE,
+  WS_CLOSE_REFUSED,
   WS_PING,
   WS_PONG,
   WS_PROTOCOL,
   decodeWs,
+  encodeClientMessage,
   readSse,
+  type ClientMessage,
   type StreamEnd,
   type StreamItem,
 } from "./protocol";
@@ -14,7 +19,7 @@ import { BriefkastenError, apiErrorOf, type ErrorCode } from "./errors";
 /**
  * The client side of the event stream, over either transport: SSE, or a WebSocket (on
  * Cloudflare a hibernating one, so an idle subscriber costs nothing). It reconnects with
- * exponential backoff when the connection drops or is refused, and resumes after the last event
+ * exponential backoff, jittered, when the connection drops or is refused, and resumes after the last event
  * it delivered (`Last-Event-ID` on SSE, `?since=` on a WebSocket), so nothing still kept is
  * missed. A refused token (401, 403) ends it with a {@link BriefkastenError} (`unauthorized`,
  * `forbidden`, `tenant_suspended`); so does a WebSocket the gateway closes because its tenant was
@@ -159,16 +164,43 @@ export interface StreamOptions {
   /** The first pause before a reconnect, doubled after each failure up to `maxDelayMs`. */
   readonly delayMs?: number | undefined;
   readonly maxDelayMs?: number | undefined;
+  /** A number in [0, 1) for each reconnect's jitter (`jittered`); `Math.random` by default. */
+  readonly random?: (() => number) | undefined;
   /** How often a WebSocket says `ping`. */
   readonly pingMs?: number | undefined;
   /** A connection failed or was refused; the stream tries again. */
   readonly onError?: ((error: unknown) => void) | undefined;
   /** A connection is open (the gateway has the session); called on every (re)connect. */
   readonly onOpen?: (() => void) | undefined;
+  /**
+   * The connection's instance id, stable across its reconnects. Without one, the gateway names
+   * one in its hello (to a subscriber in mode `one` or with receipts), kept from then on.
+   */
+  readonly instance?: string | undefined;
+  /** The client sends delivery receipts (`receipts=1`). */
+  readonly receipts?: boolean | undefined;
+  /** A lower prefetch for this instance than the subscriber's. */
+  readonly prefetch?: number | undefined;
+  /**
+   * How to send upstream on the connection now open (receipts, extends): on a WebSocket, a
+   * message; on SSE, a POST to the stream's `/receipts`. Called with nothing when it closes.
+   */
+  readonly onSender?:
+    | ((send: ((message: ClientMessage) => Promise<void>) | undefined) => void)
+    | undefined;
 }
 
 const DELAY_MS = 1000;
 const MAX_DELAY_MS = 30_000;
+
+/**
+ * A reconnect's pause: a random part of the backoff, from half of it to all of it. After a
+ * gateway restart every instance of every subscriber reconnects at once; the jitter spreads them
+ * out, and the half kept makes a pause never much shorter than the backoff.
+ */
+export function jittered(delay: number, random: () => number): number {
+  return delay / 2 + (delay / 2) * random();
+}
 const PING_MS = 30_000;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
@@ -188,6 +220,33 @@ function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
 
 function refusedToken(status: number): boolean {
   return status === HTTP_UNAUTHORIZED || status === HTTP_FORBIDDEN;
+}
+
+/** A refusal that ends the stream for good: a refused token, or receipts not declared. */
+function final(status: number, error: BriefkastenError): boolean {
+  return refusedToken(status) || error.code === "receipts_required";
+}
+
+/** The stream URL with its delivery parameters: the instance, receipts declared, a prefetch. */
+export function streamUrl(
+  url: string,
+  delivery: {
+    readonly instance?: string | undefined;
+    readonly receipts?: boolean | undefined;
+    readonly prefetch?: number | undefined;
+  },
+): string {
+  const target = new URL(url);
+  if (delivery.instance !== undefined) {
+    target.searchParams.set(STREAM_PARAMS.instance, delivery.instance);
+  }
+  if (delivery.receipts === true) {
+    target.searchParams.set(STREAM_PARAMS.receipts, "1");
+  }
+  if (delivery.prefetch !== undefined) {
+    target.searchParams.set(STREAM_PARAMS.prefetch, String(delivery.prefetch));
+  }
+  return target.toString();
 }
 
 /** The WebSocket URL of a stream URL, resuming after `since`. */
@@ -211,17 +270,43 @@ export async function* streamItems(options: StreamOptions): AsyncGenerator<Strea
   const sleep = options.sleep ?? defaultSleep;
   const first = options.delayMs ?? DELAY_MS;
   const max = options.maxDelayMs ?? MAX_DELAY_MS;
+  const random = options.random ?? Math.random;
   const signal = options.signal;
   const aborted = (): boolean => signal?.aborted === true;
   let last = options.since;
   let delay = first;
   let transport: StreamTransport = options.transport ?? "sse";
+  let instance = options.instance;
+  const url = (): string =>
+    streamUrl(options.url, { instance, receipts: options.receipts, prefetch: options.prefetch });
+  const authorization =
+    options.token === undefined ? {} : { authorization: `Bearer ${options.token}` };
+
+  /** Receipts over SSE: a POST to the stream's `/receipts`, with the instance. */
+  const post =
+    (named: string) =>
+    async (message: ClientMessage): Promise<void> => {
+      const target = new URL(options.url);
+      target.pathname = `${target.pathname.replace(/\/+$/, "")}${RECEIPTS_SUFFIX}`;
+      target.search = "";
+      const response = await send(
+        new Request(target, {
+          method: "POST",
+          headers: { "content-type": "application/json", ...authorization },
+          body: JSON.stringify({ instance: named, messages: [message] }),
+        }),
+      );
+      await response.body?.cancel();
+      if (!response.ok) {
+        throw await refusalOf(response);
+      }
+    };
 
   const request = (): Request =>
-    new Request(options.url, {
+    new Request(url(), {
       headers: {
         accept: "text/event-stream",
-        ...(options.token === undefined ? {} : { authorization: `Bearer ${options.token}` }),
+        ...authorization,
         ...(last === undefined ? {} : { "last-event-id": last }),
       },
       ...(signal === undefined ? {} : { signal }),
@@ -233,11 +318,12 @@ export async function* streamItems(options: StreamOptions): AsyncGenerator<Strea
    */
   const probe = async (failure: unknown): Promise<void> => {
     const response = await send(request()).catch(() => undefined);
-    if (response !== undefined && refusedToken(response.status)) {
-      throw await refusalOf(response);
-    }
     if (response !== undefined && !response.ok) {
-      options.onError?.(await refusalOf(response));
+      const refusal = await refusalOf(response);
+      if (final(response.status, refusal)) {
+        throw refusal;
+      }
+      options.onError?.(refusal);
       return;
     }
     await response?.body?.cancel();
@@ -258,16 +344,34 @@ export async function* streamItems(options: StreamOptions): AsyncGenerator<Strea
       }
       return;
     }
-    if (refusedToken(response.status)) {
-      throw await refusalOf(response);
-    }
     if (!response.ok || response.body === null) {
-      options.onError?.(await refusalOf(response));
+      const refusal = await refusalOf(response);
+      if (final(response.status, refusal)) {
+        throw refusal;
+      }
+      options.onError?.(refusal);
       return;
     }
     delay = first;
     options.onOpen?.();
-    yield* readSse(response.body, signal);
+    let posting = false;
+    if (instance !== undefined) {
+      posting = true;
+      options.onSender?.(post(instance));
+    }
+    try {
+      for await (const item of readSse(response.body, signal)) {
+        if (item.kind === "hello" && !posting && options.receipts === true) {
+          posting = true;
+          options.onSender?.(post(item.hello.instance));
+        }
+        yield item;
+      }
+    } finally {
+      if (posting) {
+        options.onSender?.(undefined);
+      }
+    }
   }
 
   async function* websocket(): AsyncGenerator<StreamItem> {
@@ -277,7 +381,7 @@ export async function* streamItems(options: StreamOptions): AsyncGenerator<Strea
     ];
     let socket: StreamSocket;
     try {
-      socket = await connect(webSocketUrl(options.url, last), protocols);
+      socket = await connect(webSocketUrl(url(), last), protocols);
     } catch (error) {
       await probe(error);
       return;
@@ -291,6 +395,12 @@ export async function* streamItems(options: StreamOptions): AsyncGenerator<Strea
     const ping = setInterval(() => {
       socket.send(WS_PING);
     }, options.pingMs ?? PING_MS);
+    if (options.receipts === true) {
+      options.onSender?.((message) => {
+        socket.send(encodeClientMessage(message));
+        return Promise.resolve();
+      });
+    }
     try {
       for await (const message of socket.messages) {
         const item = message === WS_PONG ? undefined : decodeWs(message);
@@ -302,8 +412,17 @@ export async function* streamItems(options: StreamOptions): AsyncGenerator<Strea
       clearInterval(ping);
       signal?.removeEventListener("abort", stop);
       socket.close();
+      if (options.receipts === true) {
+        options.onSender?.(undefined);
+      }
     }
     const code = socket.closeCode();
+    if (code === WS_CLOSE_REFUSED) {
+      throw new BriefkastenError(
+        "receipts_required",
+        "the gateway refused the stream: the subscriber uses delivery receipts",
+      );
+    }
     const ended = STREAM_ENDS.find((reason) => WS_CLOSE[reason] === code);
     if (ended !== undefined) {
       throw new BriefkastenError(
@@ -318,13 +437,16 @@ export async function* streamItems(options: StreamOptions): AsyncGenerator<Strea
     for await (const item of connection) {
       if (item.kind === "event") {
         last = item.event.id;
+      } else if (item.kind === "hello") {
+        // The gateway named the instance: the next connections keep it, and their leases.
+        instance ??= item.hello.instance;
       }
       yield item;
     }
     if (aborted()) {
       return;
     }
-    await sleep(delay, signal);
+    await sleep(jittered(delay, random), signal);
     delay = Math.min(delay * 2, max);
   }
 }

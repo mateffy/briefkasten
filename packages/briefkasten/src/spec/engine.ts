@@ -5,7 +5,15 @@ import { recordOf } from "../object";
 import { encode, hmac, keyBytes } from "./codec";
 import { jwksCache, type JwksCache } from "./jwt";
 import type { Challenge, GenericSpec } from "./schema";
-import { atPath, render, renderJson, valueOfTemplate, type Scope } from "./template";
+import {
+  atPath,
+  jsonText,
+  render,
+  renderJson,
+  textOf,
+  valueOfTemplate,
+  type Scope,
+} from "./template";
 import { verifyDelivery, type Verified } from "./verify";
 
 /**
@@ -92,7 +100,9 @@ function readBody(
 ): { readonly json: unknown; readonly form: URLSearchParams | undefined; readonly error?: string } {
   const text = new TextDecoder().decode(body);
   const types = spec.accepts.contentTypes;
-  const formType = (headers.get("content-type") ?? "").includes("application/x-www-form-urlencoded");
+  const formType = (headers.get("content-type") ?? "").includes(
+    "application/x-www-form-urlencoded",
+  );
   if (types.includes("form") && (formType || !types.includes("json"))) {
     const form = new URLSearchParams(text);
     const field = spec.accepts.formJsonField;
@@ -128,13 +138,15 @@ function matches(glob: string, name: string): boolean {
   return compileFilter(glob).test(name);
 }
 
+/** Whether a value is there as text (not empty), and is `expected` when that is given. */
+function equal(value: unknown, expected: string | undefined): boolean {
+  const text = textOf(value);
+  return text !== undefined && (expected === undefined || text === expected);
+}
+
 /** Whether a request is this challenge. */
 function isChallenge(challenge: Challenge, request: Request, scope: Scope): boolean {
   const { when } = challenge;
-  const equal = (value: unknown, expected: string | undefined): boolean => {
-    const text = value === undefined || value === null ? undefined : String(value);
-    return text !== undefined && text !== "" && (expected === undefined || text === expected);
-  };
   return (
     (when.method === undefined || request.method === when.method) &&
     (when.header === undefined || equal(scope.headers.get(when.header.name), when.header.equals)) &&
@@ -155,7 +167,7 @@ async function challengeAnswer(challenge: Challenge, scope: Scope): Promise<Resp
       ? null
       : respond.contentType.includes("json")
         ? JSON.stringify(rendered)
-        : String(rendered);
+        : jsonText(rendered);
   return new Response(body, { status: respond.status, headers });
 }
 
@@ -167,7 +179,8 @@ function issuesOf(error: z.ZodError): string[] {
 /** The fields of the top-level object the first wrong field is nested in, to name what came. */
 function keysAround(error: z.ZodError, value: unknown): string[] | undefined {
   const [head, next] = error.issues.slice(0, 1).flatMap((issue) => issue.path);
-  const around = head === undefined || next === undefined ? undefined : atPath(value, `["${String(head)}"]`);
+  const around =
+    head === undefined || next === undefined ? undefined : atPath(value, `["${String(head)}"]`);
   return typeof around === "object" && around !== null ? Object.keys(around) : undefined;
 }
 
@@ -285,7 +298,9 @@ export class SpecInstance implements AdapterInstance {
   }
 
   /** What verification adds to the scope: the timestamp and the HMAC with the secret that verified. */
-  private signedScope(verified: Extract<Verified, { ok: true }>): Pick<Scope, "hmac" | "timestamp"> {
+  private signedScope(
+    verified: Extract<Verified, { ok: true }>,
+  ): Pick<Scope, "hmac" | "timestamp"> {
     const { verify } = this.options.spec;
     const key =
       verify.scheme === "hmac" && verified.secret !== undefined
@@ -301,7 +316,10 @@ export class SpecInstance implements AdapterInstance {
   }
 
   /** The verified timestamp when it is fresh; `stale` when it is not, or does not read. */
-  private freshness(verified: Extract<Verified, { ok: true }>, now: number): number | undefined | "stale" {
+  private freshness(
+    verified: Extract<Verified, { ok: true }>,
+    now: number,
+  ): number | undefined | "stale" {
     const { verify } = this.options.spec;
     const tolerance = "timestamp" in verify ? verify.timestamp?.toleranceSeconds : undefined;
     if (verified.timestamp === "none") {
@@ -310,7 +328,9 @@ export class SpecInstance implements AdapterInstance {
     if (verified.timestamp === "invalid" || tolerance === undefined) {
       return "stale";
     }
-    return Math.abs(now - verified.timestamp) <= tolerance * MS_PER_SECOND ? verified.timestamp : "stale";
+    return Math.abs(now - verified.timestamp) <= tolerance * MS_PER_SECOND
+      ? verified.timestamp
+      : "stale";
   }
 
   private async publish(scope: Scope, now: number): Promise<WebhookResult> {
@@ -413,7 +433,10 @@ export class SpecInstance implements AdapterInstance {
       const value = await valueOfTemplate(template, scope);
       if (value !== undefined) {
         const prefix = typeof source === "string" ? "" : source.dropPrefix;
-        out[field] = typeof value === "string" && value.startsWith(prefix) ? value.slice(prefix.length) : value;
+        out[field] =
+          typeof value === "string" && value.startsWith(prefix)
+            ? value.slice(prefix.length)
+            : value;
       }
     }
     return out;
@@ -422,6 +445,8 @@ export class SpecInstance implements AdapterInstance {
   private async dedupeOf(scope: Scope): Promise<Pick<NewEvent, "dedupe">> {
     const { dedupe } = this.options.spec;
     const id = dedupe === undefined ? undefined : await render(dedupe.id, scope);
-    return dedupe === undefined || id === undefined ? {} : { dedupe: { id, ttlSeconds: dedupe.ttlSeconds } };
+    return dedupe === undefined || id === undefined
+      ? {}
+      : { dedupe: { id, ttlSeconds: dedupe.ttlSeconds } };
   }
 }

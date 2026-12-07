@@ -64,6 +64,8 @@ async function appStub(options: {
   readonly installationId?: number;
   readonly tokenExpiresInMs?: number;
   readonly failMint?: boolean;
+  /** Answers every request with this status and raw body instead. */
+  readonly reply?: { readonly status: number; readonly body: string };
 }): Promise<AppStub> {
   const requests: StubRequest[] = [];
   const server = createServer(async (message, response) => {
@@ -73,6 +75,11 @@ async function appStub(options: {
       path: message.url ?? "",
       authorization: message.headers.authorization ?? "",
     });
+    if (options.reply !== undefined) {
+      response.writeHead(options.reply.status);
+      response.end(options.reply.body);
+      return;
+    }
     if (message.method === "POST") {
       if (options.failMint === true) {
         json(response, 403, { message: "forbidden" });
@@ -237,5 +244,55 @@ describe("githubAppTokenSource", () => {
     } finally {
       await stub.close();
     }
+  });
+
+  it("names the status when the API answers an error that is not JSON", async () => {
+    const { privateKey } = pemKeyPair();
+    const stub = await appStub({ reply: { status: 502, body: "bad gateway" } });
+    try {
+      const source = githubAppTokenSource({ appId: APP_ID, privateKey, apiUrl: `${stub.base}/` });
+      await expect(source.tokenFor("octo/app")).rejects.toThrow(
+        "github app: GET /repos/octo/app/installation failed: HTTP 502",
+      );
+    } finally {
+      await stub.close();
+    }
+  });
+
+  it("refuses a token answer without a token, and a repository without an installation", async () => {
+    const { privateKey } = pemKeyPair();
+    const empty = await appStub({ reply: { status: 201, body: "" } });
+    const none = await appStub({ reply: { status: 200, body: "{}" } });
+    try {
+      await expect(
+        githubAppTokenSource({
+          appId: APP_ID,
+          privateKey,
+          installationId: 5,
+          apiUrl: empty.base,
+        }).mint(5),
+      ).rejects.toThrow("installation token response is missing token/expires_at");
+      await expect(
+        githubAppTokenSource({ appId: APP_ID, privateKey, apiUrl: none.base }).tokenFor("octo/app"),
+      ).rejects.toThrow("github app: no installation found for octo/app");
+    } finally {
+      await empty.close();
+      await none.close();
+    }
+  });
+
+  it("refuses to sign without a private key, when it first needs one", () => {
+    const source = githubAppTokenSource({ appId: APP_ID, installationId: 5 });
+    expect(() => source.signJwt(1_700_000_000)).toThrow(
+      "github app: one of `privateKey` or `privateKeyPath` is required",
+    );
+  });
+
+  it("signs app JWTs with its key, at the time it is given", () => {
+    const { privateKey } = pemKeyPair();
+    const source = githubAppTokenSource({ appId: APP_ID, privateKey });
+    const { payload } = parts(source.signJwt(1_700_000_000));
+    expect(payload["iss"]).toBe(APP_ID);
+    expect(payload["iat"]).toBe(1_700_000_000 - 60);
   });
 });

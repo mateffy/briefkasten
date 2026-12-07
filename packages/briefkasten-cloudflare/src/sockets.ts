@@ -1,4 +1,11 @@
-import { WS_BEARER_PREFIX, WS_CLOSE, encodeWs, messageOf, type StreamItem } from "briefkasten";
+import {
+  STREAM_PARAMS,
+  WS_BEARER_PREFIX,
+  WS_CLOSE,
+  encodeWs,
+  messageOf,
+  type StreamItem,
+} from "briefkasten";
 import type { Gateway, StreamSession } from "@briefkasten/server";
 import { z } from "zod";
 import type { HibernatingSocket, SocketFactory } from "./runtime";
@@ -6,11 +13,12 @@ import type { HibernatingSocket, SocketFactory } from "./runtime";
 /**
  * The event stream over hibernating WebSockets. The object accepts a subscriber's socket with
  * the Hibernation API, so an idle connection costs nothing: the runtime keeps the socket and
- * answers its `ping` while the object sleeps. The gateway's session (catch-up after `since`,
- * then the live events) lives in memory and is lost when the object hibernates, so each socket
- * carries what reopens it (its request and the last event it got) as its attachment; a woken
- * object reopens every socket's session from there before it handles anything else, and misses
- * nothing still kept.
+ * answers its `ping` while the object sleeps. The gateway's session lives in memory and is lost
+ * when the object hibernates, so each socket carries what reopens it as its attachment: its
+ * request, the last event it got and its instance. A woken object reopens every socket's session
+ * before it handles anything else: a subscriber in mode `all` from its last event (missing
+ * nothing still kept); one in mode `one` or with receipts as the same instance, whose open
+ * deliveries the dispatcher kept in storage.
  *
  * The attachment holds the subscriber's token: the runtime keeps it with the socket, never in
  * storage, and a reopened session checks the token again, so a revoked token is cut off.
@@ -18,6 +26,8 @@ import type { HibernatingSocket, SocketFactory } from "./runtime";
 
 /** A refusal while the socket is open: 4000 plus the HTTP status (4401, 4403, 4404). */
 const CLOSE_REFUSED = 4000;
+/** The service restarts the stream: the client reconnects at once. */
+const CLOSE_RECONNECT = 1012;
 /** Close reasons are at most 123 bytes. */
 const REASON_BYTES = 123;
 const BEARER = "Bearer ";
@@ -26,6 +36,8 @@ const Attachment = z.object({
   url: z.string(),
   token: z.string(),
   last: z.string().optional(),
+  /** The instance the gateway named in its hello: a woken object reconnects it as the same. */
+  instance: z.string().optional(),
 });
 type Attachment = z.infer<typeof Attachment>;
 
@@ -42,9 +54,13 @@ export function bearerOf(request: Request): string | undefined {
     ?.slice(WS_BEARER_PREFIX.length);
 }
 
-/** The request that reopens a socket's session after the last event it got. */
+/** The request that reopens a socket's session after the last event it got, as its instance. */
 function reopening(attachment: Attachment): Request {
-  return new Request(attachment.url, {
+  const url = new URL(attachment.url);
+  if (attachment.instance !== undefined) {
+    url.searchParams.set(STREAM_PARAMS.instance, attachment.instance);
+  }
+  return new Request(url, {
     headers: {
       authorization: `${BEARER}${attachment.token}`,
       ...(attachment.last === undefined ? {} : { "last-event-id": attachment.last }),
@@ -126,6 +142,11 @@ export class Sockets {
     }
   }
 
+  /** A message from a socket: its session takes it (receipts, extends). */
+  async message(socket: HibernatingSocket, text: string): Promise<void> {
+    await this.sessions.get(socket)?.receive(text);
+  }
+
   /** The socket closed (or failed): its session ends. */
   closed(socket: HibernatingSocket): void {
     this.sessions.get(socket)?.close();
@@ -146,8 +167,11 @@ export class Sockets {
       // The gateway ended the session itself (its tenant suspended or deleted): the socket
       // closes with the reason's code, so the client stops reconnecting.
       const ended = session.ended();
-      if (ended !== undefined) {
-        this.sessions.delete(socket);
+      this.sessions.delete(socket);
+      if (ended === undefined) {
+        // The gateway closed it to have the client reconnect (its subscriber's policy changed).
+        socket.close(CLOSE_RECONNECT, "reconnect");
+      } else {
         socket.close(WS_CLOSE[ended], `tenant ${ended}`);
       }
     };
@@ -159,12 +183,16 @@ export class Sockets {
   }
 
   private remember(socket: HibernatingSocket, item: StreamItem): void {
-    if (item.kind !== "event") {
+    if (item.kind !== "event" && item.kind !== "hello") {
       return;
     }
     const attachment = Attachment.safeParse(socket.deserializeAttachment());
     if (attachment.success) {
-      socket.serializeAttachment({ ...attachment.data, last: item.event.id } satisfies Attachment);
+      socket.serializeAttachment(
+        (item.kind === "event"
+          ? { ...attachment.data, last: item.event.id }
+          : { ...attachment.data, instance: item.hello.instance }) satisfies Attachment,
+      );
     }
   }
 }

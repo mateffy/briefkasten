@@ -8,6 +8,7 @@ import {
   type NewEvent,
   type Refine,
   type SecretInput,
+  type StartContext,
 } from "briefkasten";
 import { z } from "zod";
 import {
@@ -16,7 +17,6 @@ import {
   events,
   issueCommentEventSchema,
   issuesEventSchema,
-  pullRequestEventSchema,
   pullRequestSchema,
   pushSchema,
   statusEventSchema,
@@ -66,7 +66,7 @@ export function actionsFor(tokenFor: TokenFor, apiUrl?: string): Readonly<Record
       body: JSON.stringify(body),
     });
     if (!response.ok) {
-      const text = await response.text().catch(() => "");
+      const text = await response.text();
       throw new Error(`github action failed (${response.status}): ${text}`);
     }
     return response.json().catch(() => undefined);
@@ -170,10 +170,6 @@ function pullRequestNumber(body: Record<string, unknown>): number {
   if (typeof top === "number") {
     return top;
   }
-  const parsed = pullRequestEventSchema.safeParse(body);
-  if (parsed.success) {
-    return parsed.data.number;
-  }
   return pullRequestSchema.parse(recordOf(body["pull_request"])).number;
 }
 
@@ -206,30 +202,29 @@ function commentTarget(repo: string, body: Record<string, unknown>): string {
 
 function targetFor(event: string, body: Record<string, unknown>): string {
   const repo = stringField(recordOf(body["repository"]), "full_name");
-  const repoLabel = repo.length > 0 ? repo : "unknown";
   switch (event) {
     case "push":
-      return `${repoLabel}:${pushBody(body).ref}`;
+      return `${repo}:${pushBody(body).ref}`;
     case "pull_request":
-      return `${repoLabel}:pull:${pullRequestNumber(body)}`;
+      return `${repo}:pull:${pullRequestNumber(body)}`;
     case "issues":
-      return `${repoLabel}:issue:${issueNumber(body)}`;
+      return `${repo}:issue:${issueNumber(body)}`;
     case "workflow_run":
-      return `${repoLabel}:run:${workflowBody(body).workflow_run.id}`;
+      return `${repo}:run:${workflowBody(body).workflow_run.id}`;
     case "issue_comment":
       // Same address as the issue or pull request itself, so a run parked on its own issue is
       // woken by comments without having to know about a second namespace.
-      return commentTarget(repoLabel, body);
+      return commentTarget(repo, body);
     case "pull_request_review":
     case "pull_request_review_comment":
     case "pull_request_review_thread":
-      return `${repoLabel}:pull:${pullRequestNumber(body)}`;
+      return `${repo}:pull:${pullRequestNumber(body)}`;
     case "check_suite":
-      return checkTarget(repoLabel, checkSuiteEventSchema.parse(body).check_suite);
+      return checkTarget(repo, checkSuiteEventSchema.parse(body).check_suite);
     case "check_run":
-      return checkTarget(repoLabel, checkRunEventSchema.parse(body).check_run);
+      return checkTarget(repo, checkRunEventSchema.parse(body).check_run);
     case "status":
-      return `${repoLabel}:commit:${statusEventSchema.parse(body).sha}`;
+      return `${repo}:commit:${statusEventSchema.parse(body).sha}`;
     default:
       return `${repo}:${event}`;
   }
@@ -247,7 +242,8 @@ function refineFor(options: GithubOptions): Refine {
     if (allowlist !== undefined && allowlist.length > 0 && !allowlist.includes(repo)) {
       return { ignored: "repo" };
     }
-    return [{ ...event, target: targetFor(context.headers.get("x-github-event") ?? "", body) }];
+    // The event's name is GitHub's (`x-github-event`), then `.action` when the payload has one.
+    return [{ ...event, target: targetFor(event.event.replace(/\..*$/, ""), body) }];
   };
 }
 
@@ -267,24 +263,26 @@ export const adapter = presetAdapter(githubPreset, {
    * creating is a no-op when a hook with the same URL already exists; an existing hook is
    * repaired (events/active) but foreign hooks are never touched.
    */
-  start: (options, context) => async (start) => {
-    const parsed = githubOptionsSchema.parse(options);
-    if (parsed.registerWebhooks !== true) {
-      return;
-    }
-    await registerWebhooks(
-      {
-        tokenFor: tokenSourceFor(parsed.auth),
-        webhookSecret: context.secrets[0] ?? "",
-        eventsTable: events,
-        // exactOptionalPropertyTypes: omit keys rather than pass undefined.
-        ...(parsed.apiUrl === undefined ? {} : { apiUrl: parsed.apiUrl }),
-        ...(parsed.repos === undefined ? {} : { repos: parsed.repos }),
-        ...(parsed.webhookEvents === undefined ? {} : { webhookEvents: parsed.webhookEvents }),
-      },
-      start,
-    );
-  },
+  start:
+    (options, context) =>
+    async (start: StartContext): Promise<void> => {
+      const parsed = githubOptionsSchema.parse(options);
+      if (parsed.registerWebhooks !== true) {
+        return;
+      }
+      await registerWebhooks(
+        {
+          tokenFor: tokenSourceFor(parsed.auth),
+          webhookSecret: context.secrets[0] ?? "",
+          eventsTable: events,
+          // exactOptionalPropertyTypes: omit keys rather than pass undefined.
+          ...(parsed.apiUrl === undefined ? {} : { apiUrl: parsed.apiUrl }),
+          ...(parsed.repos === undefined ? {} : { repos: parsed.repos }),
+          ...(parsed.webhookEvents === undefined ? {} : { webhookEvents: parsed.webhookEvents }),
+        },
+        start,
+      );
+    },
 });
 
 /**

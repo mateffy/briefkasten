@@ -4,6 +4,7 @@ import type { Settings } from "./document";
 import type { BriefkastenEvent } from "./events";
 import type { Limits, Tenant, TenantStatus } from "./model";
 import type { Mutation } from "./mutations";
+import type { ReceiptError } from "./protocol";
 
 /**
  * The gateway's ports. Each is an interface with adapters chosen in config, so the same gateway
@@ -73,16 +74,48 @@ export interface EventQuery {
   readonly limit: number;
 }
 
+/**
+ * What became of one attempt of an event for one subscriber's instance. Without receipts a send
+ * is `delivered`; with them it is `pending` until its outcome replaces the status: `done`,
+ * `failed`, `timeout` (the lease ran out), `lost` (the connection went and did not come back),
+ * `dead` (the attempts are used up), `abandoned` (an `all` instance left for good, or receipts
+ * were switched off), `dropped` (a dead letter dropped) or `skipped` (no instance wanted it).
+ */
+export const DELIVERY_STATUSES = [
+  "delivered",
+  "pending",
+  "done",
+  "failed",
+  "timeout",
+  "lost",
+  "dead",
+  "abandoned",
+  "dropped",
+  "skipped",
+] as const;
+export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
+
 export interface Delivery {
+  /** The delivery id a receipt names; `null` for a send without receipts. */
+  readonly id: string | null;
   readonly subscriber: string;
+  /** The connection's instance; `null` for a send without receipts. */
+  readonly instance: string | null;
   readonly attempt: number;
   readonly at: string;
-  readonly status: "delivered" | "failed";
+  readonly status: DeliveryStatus;
+  /** Accepted to sent. */
   readonly latencyMs: number | null;
-  readonly error: string | null;
+  /** The instance's own report of how long it took. */
+  readonly durationMs: number | null;
+  readonly error: ReceiptError | null;
   readonly redelivery: boolean;
 }
 
+/** What an outcome changes in a delivery's log row. */
+export type DeliveryPatch = Partial<Pick<Delivery, "status" | "durationMs" | "error">>;
+
+/** The counters, in a fixed order: an analytics sink keeps them by position, new ones last. */
 export const COUNTERS = [
   "events",
   "verificationFailures",
@@ -90,6 +123,9 @@ export const COUNTERS = [
   "deliveryFailures",
   "rateLimited",
   "bytes",
+  "deliveriesDone",
+  "redeliveries",
+  "deadLetters",
 ] as const;
 export type Counter = (typeof COUNTERS)[number];
 
@@ -100,10 +136,19 @@ export interface MeterEntry {
   readonly project: string;
   readonly source: string;
   readonly event: string;
+  /** The subscriber a delivery went to; `""` for what is not a delivery (ingest's counts). */
+  readonly subscriber: string;
   readonly counts: Readonly<Partial<Record<Counter, number>>>;
 }
 
-export const USAGE_DIMENSIONS = ["hour", "day", "project", "source", "event"] as const;
+export const USAGE_DIMENSIONS = [
+  "hour",
+  "day",
+  "project",
+  "source",
+  "event",
+  "subscriber",
+] as const;
 export type UsageDimension = (typeof USAGE_DIMENSIONS)[number];
 
 export type UsageCounts = Readonly<Record<Counter, number>>;
@@ -114,6 +159,7 @@ export interface UsageRow extends UsageCounts {
   readonly project?: string;
   readonly source?: string;
   readonly event?: string;
+  readonly subscriber?: string;
 }
 
 export interface EventStore {
@@ -127,6 +173,8 @@ export interface EventStore {
     since: string | undefined,
     limit: number,
   ): Promise<{ readonly events: readonly StoredEvent[]; readonly found: boolean }>;
+  /** The id of the newest deliverable event, or nothing when there is none. */
+  newest(tenant: string): Promise<string | undefined>;
   /** History, newest first. */
   list(tenant: string, query: EventQuery): Promise<readonly StoredEvent[]>;
   get(tenant: string, id: string): Promise<StoredEvent | undefined>;
@@ -134,14 +182,24 @@ export interface EventStore {
   held(tenant: string, limit: number): Promise<readonly StoredEvent[]>;
   release(tenant: string, id: string): Promise<void>;
   recordDelivery(tenant: string, eventId: string, delivery: Delivery): Promise<void>;
+  /** Changes the log row of one delivery id (an outcome arrived); nothing when it is not kept. */
+  updateDelivery(
+    tenant: string,
+    eventId: string,
+    deliveryId: string,
+    patch: DeliveryPatch,
+  ): Promise<void>;
   deliveries(tenant: string, eventId: string): Promise<readonly Delivery[]>;
   meter(entry: MeterEntry): Promise<void>;
   usage(
     tenant: string,
     query: { readonly from: number; readonly to: number; readonly by: readonly UsageDimension[] },
   ): Promise<readonly UsageRow[]>;
-  /** Drops a tenant's events accepted before `before` (epoch ms); answers how many. */
-  prune(tenant: string, before: number): Promise<number>;
+  /**
+   * Drops a tenant's events accepted before `before` (epoch ms), except those in `keep` (an open
+   * delivery still refers to them); answers how many.
+   */
+  prune(tenant: string, before: number, keep?: ReadonlySet<string>): Promise<number>;
   /** Drops everything a tenant has: events, deliveries, meters. */
   dropTenant(tenant: string): Promise<void>;
 }

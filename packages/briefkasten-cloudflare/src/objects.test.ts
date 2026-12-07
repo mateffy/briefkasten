@@ -22,7 +22,7 @@ describe("TenantObject", () => {
         )
       ).status,
     ).toBe(404);
-    object.webSocketMessage();
+    await object.webSocketMessage(new FakeSocket(), "ping");
     const socket = new FakeSocket();
     object.webSocketClose(socket);
     expect(socket.closedWith).toEqual({ code: 1000, reason: "closed" });

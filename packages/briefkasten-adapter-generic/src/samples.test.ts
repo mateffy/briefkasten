@@ -49,7 +49,10 @@ describe("generic builders", () => {
 describe("generic builders, embedded", () => {
   it("every builder's delivery, sent signed, is verified by an embedded app and runs its handlers", async () => {
     const secret = "whsec_generic";
-    const hooks = briefkasten({ sources: { hook: generic({ secrets: [secret] }) }, log: () => undefined });
+    const hooks = briefkasten({
+      sources: { hook: generic({ secrets: [secret] }) },
+      log: () => undefined,
+    });
     const titles: string[] = [];
     const events: string[] = [];
     hooks.on("hook:deploy.finished", (event) => {

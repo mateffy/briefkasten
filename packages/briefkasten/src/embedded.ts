@@ -220,6 +220,10 @@ export function briefkasten<const S extends EmbeddedSources>(
     },
     signal: closing.signal,
     actions,
+    // An embedded app is its own gateway: there is no delivery to answer.
+    delivery: null,
+    ack: () => undefined,
+    nack: () => undefined,
   });
 
   /** Runs the handlers of events, one event after another, unless the app closed. */

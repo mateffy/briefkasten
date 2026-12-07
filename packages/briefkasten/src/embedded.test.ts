@@ -75,7 +75,9 @@ describe("briefkasten() embedded", () => {
       },
       log: () => undefined,
     });
-    const pong = await quiet.fetch(new Request("https://app.example/webhooks/ping", { method: "POST", body: "{}" }));
+    const pong = await quiet.fetch(
+      new Request("https://app.example/webhooks/ping", { method: "POST", body: "{}" }),
+    );
     expect(pong.status).toBe(200);
     expect(await pong.text()).toBe("pong");
   });
@@ -101,7 +103,9 @@ describe("briefkasten() embedded", () => {
       expectTypeOf(event.body).toEqualTypeOf<Readonly<Record<string, unknown>>>();
       seen.push(`address ${event.project}:${event.target}`);
     });
-    const response = await hooks.fetch(await post(acmeDeliveries.order.created({ author: "grace" })));
+    const response = await hooks.fetch(
+      await post(acmeDeliveries.order.created({ author: "grace" })),
+    );
     expect(response.status).toBe(202);
     expect(await response.json()).toEqual({
       accepted: true,
@@ -110,6 +114,9 @@ describe("briefkasten() embedded", () => {
     await hooks.idle();
     expect(seen).toEqual(["created grace", "any order.created", "address default:acme/shop"]);
     expect(context?.actions["acme"]?.names).toEqual(["refund"]);
+    await expect(
+      context?.actions["acme"]?.call("refund", { target: "acme/shop", args: { amount: 5 } }),
+    ).resolves.toEqual({ refunded: { amount: 5 } });
     expect(context?.signal.aborted).toBe(false);
   });
 
@@ -228,6 +235,17 @@ describe("briefkasten() embedded", () => {
     release?.();
     await closing;
     expect(signals).toEqual([true]);
+  });
+
+  it("hands a handler no delivery to answer: ack and nack do nothing", async () => {
+    const { hooks } = app();
+    const seen: unknown[] = [];
+    hooks.on("shop:ping", (_event, context) => {
+      seen.push(context.delivery, context.ack(), context.nack());
+    });
+    await hooks.fetch(await post(acmeDeliveries.ping()));
+    await hooks.idle();
+    expect(seen).toEqual([null, undefined, undefined]);
   });
 
   it("logs to the console by default", async () => {

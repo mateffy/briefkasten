@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { ConfigEnvelope } from "./desired";
-import { DEFAULT_PROJECT, Limits, Name, Route, TenantId, TenantStatus } from "./model";
+import { DEFAULT_DELIVERY, DEFAULT_PROJECT, DeliveryPolicy, Name, Route } from "./model";
 import { DEFAULT_GRACE_SECONDS, MAX_GRACE_SECONDS, MIN_SECRET_LENGTH } from "./secrets";
 import { AUTH_API } from "./api-auth";
+import { DELIVERY_API } from "./api-delivery";
+import { TENANTS_API } from "./api-tenants";
 import { op, type Method, type Operation } from "./api-operation";
 import {
   AdapterView,
@@ -16,8 +17,6 @@ import {
   ProjectView,
   SourceView,
   SourceWithSecret,
-  TenantView,
-  TenantsUsageView,
   TokenView,
   TokenWithSecret,
   UsageView,
@@ -233,17 +232,31 @@ export const API = {
           .min(1)
           .optional()
           .describe("A management token's scopes (default: read)"),
+        delivery: DeliveryPolicy.optional().describe(
+          `A subscriber's delivery policy (default: ${JSON.stringify(DEFAULT_DELIVERY)})`,
+        ),
       })
       .refine(
         (input) =>
-          input.kind === "subscriber" || (input.project == null && input.filters === undefined),
-        "a management token has no project or filters",
+          input.kind === "subscriber" ||
+          (input.project == null && input.filters === undefined && input.delivery === undefined),
+        "a management token has no project, filters or delivery",
       )
       .refine(
         (input) => input.kind === "management" || input.scopes === undefined,
         "a subscriber token has no scopes",
       ),
     output: TokenWithSecret,
+  }),
+  "tokens.update": op({
+    id: "tokens.update",
+    method: "PATCH",
+    path: "/tokens/:id",
+    summary: "Change a subscriber's delivery policy: its mode, strategy, prefetch and receipts",
+    access: "manage",
+    tenant: true,
+    input: z.object({ id: z.string().min(1), delivery: DeliveryPolicy }),
+    output: TokenView,
   }),
   "tokens.delete": op({
     id: "tokens.delete",
@@ -287,12 +300,14 @@ export const API = {
     id: "events.redeliver",
     method: "POST",
     path: "/events/:id/redeliver",
-    summary: "Send an event again to the connected subscribers (or one)",
+    summary:
+      "Send an event again (to every subscriber, or one): to every connection in mode all, to one instance in mode one; `queued` counts the instances it went to now",
     access: "manage",
     tenant: true,
     input: z.object({ id: z.string().min(1), subscriber: Name.optional() }),
     output: z.object({ queued: z.number().int().nonnegative() }),
   }),
+  ...DELIVERY_API,
   "events.emit": op({
     id: "events.emit",
     method: "POST",
@@ -319,77 +334,7 @@ export const API = {
     input: UsageQuery,
     output: UsageView,
   }),
-  "tenants.list": op({
-    id: "tenants.list",
-    method: "GET",
-    path: "/tenants",
-    summary: "List the tenants (multi mode)",
-    access: "admin",
-    tenant: false,
-    input: z.object({}),
-    output: z.object({ tenants: z.array(TenantView) }),
-  }),
-  "tenants.create": op({
-    id: "tenants.create",
-    method: "POST",
-    path: "/tenants",
-    summary: "Create a tenant (multi mode)",
-    access: "admin",
-    tenant: false,
-    input: z.object({
-      name: TenantId,
-      plan: z.string().min(1).optional(),
-      limits: Limits.optional(),
-      owners: z.array(z.email()).optional(),
-    }),
-    output: TenantView,
-  }),
-  "tenants.update": op({
-    id: "tenants.update",
-    method: "PATCH",
-    path: "/tenants/:tenant",
-    summary: "Suspend, resume, or change a tenant's plan and limits (multi mode)",
-    access: "admin",
-    tenant: false,
-    input: z.object({
-      tenant: TenantId,
-      status: TenantStatus.optional(),
-      plan: z.string().min(1).optional(),
-      limits: Limits.optional(),
-    }),
-    output: TenantView,
-  }),
-  "tenants.delete": op({
-    id: "tenants.delete",
-    method: "DELETE",
-    path: "/tenants/:tenant",
-    summary: "Delete a tenant and everything it has (multi mode)",
-    access: "admin",
-    tenant: false,
-    input: z.object({ tenant: TenantId }),
-    output: Deleted,
-  }),
-  "tenants.config": op({
-    id: "tenants.config",
-    method: "PUT",
-    path: "/tenants/:tenant/config",
-    summary:
-      "Put a tenant's signed desired config from a control plane, creating the tenant; an older or equal version answers the version kept (multi mode)",
-    access: "admin",
-    tenant: false,
-    input: ConfigEnvelope.extend({ tenant: TenantId }),
-    output: z.object({ version: z.number().int().positive() }),
-  }),
-  "tenants.usage": op({
-    id: "tenants.usage",
-    method: "GET",
-    path: "/tenants/usage",
-    summary: "Counted usage of every tenant (or one), grouped: one call per rollup (multi mode)",
-    access: "admin",
-    tenant: false,
-    input: UsageQuery.extend({ tenant: TenantId.optional() }),
-    output: TenantsUsageView,
-  }),
+  ...TENANTS_API,
 } as const;
 
 export type Api = typeof API;

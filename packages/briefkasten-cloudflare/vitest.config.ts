@@ -1,3 +1,4 @@
+import { coverage } from "@briefkasten/testing/coverage";
 import { defineConfig } from "vitest/config";
 import { fastTests } from "../../vitest.shared";
 
@@ -7,11 +8,6 @@ export default defineConfig({
     ...fastTests,
     include: ["src/**/*.test.ts"],
     environment: "node",
-    coverage: {
-      provider: "v8",
-      include: ["src/**/*.ts"],
-      exclude: ["src/**/*.test.ts", "src/test/**"],
-      thresholds: { 100: true, perFile: true },
-    },
+    coverage: coverage(),
   },
 });

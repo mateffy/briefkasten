@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/cli",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "The briefkasten CLI: manage any instance (local file or remote, with login), run the gateway, stream events, and an MCP server",
   "keywords": [
     "briefkasten",
@@ -42,7 +42,8 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@briefkasten/presets": "workspace:*",
@@ -53,6 +54,7 @@
   },
   "devDependencies": {
     "@briefkasten/adapter-github": "workspace:*",
+    "@briefkasten/testing": "workspace:*",
     "@types/node": "^22.0.0",
     "tsdown": "^0.22.3",
     "typescript": "^5.8.0",

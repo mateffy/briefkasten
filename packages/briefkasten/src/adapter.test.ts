@@ -43,7 +43,13 @@ describe("defineBinding", () => {
       ).toThrow("the fake source needs a secret: is its environment variable set?");
     }
     expect(() =>
-      defineBinding({ id: "fake", events: definition.events, options: {}, secrets: [], definition }),
+      defineBinding({
+        id: "fake",
+        events: definition.events,
+        options: {},
+        secrets: [],
+        definition,
+      }),
     ).toThrow('the fake source needs a secret: give it secrets: [env("…")]');
   });
 

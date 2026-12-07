@@ -5,6 +5,7 @@ import { givenToken } from "./connect";
 import type { Deps } from "./deps";
 import { text, cliCommand } from "./ops";
 import { guarded } from "./output";
+import { countOf } from "./values";
 
 /**
  * `briefkasten run`: the long-lived consumer of a `briefkasten.config.ts`, running its SDK
@@ -29,6 +30,20 @@ export function runCommand(deps: Deps): CommandDef {
       },
       only: { type: "string", description: "Comma-separated listener names" },
       once: { type: "boolean", description: "Stop after the first event" },
+      ack: {
+        type: "boolean",
+        description:
+          "Answer delivery receipts: done when the handlers and listeners succeed, else failed (default: as the config's subscriber has them)",
+      },
+      instance: {
+        type: "string",
+        description: "This instance's id, stable across restarts (default BRIEFKASTEN_INSTANCE)",
+      },
+      prefetch: { type: "string", description: "A lower prefetch for this instance" },
+      concurrency: {
+        type: "string",
+        description: "With --ack, how many events run at once (default: the prefetch, else 10)",
+      },
       check: { type: "boolean", description: "Print the listeners and stop" },
     },
     run: async ({ args }) => {
@@ -51,11 +66,18 @@ export function runCommand(deps: Deps): CommandDef {
           .filter((name) => name !== "");
         const url = text(record, "server");
         const token = givenToken(deps, text(record, "token"));
+        const instance = text(record, "instance");
+        const prefetch = countOf(text(record, "prefetch"), "prefetch", "events");
+        const concurrency = countOf(text(record, "concurrency"), "concurrency", "events");
         await app.run({
           ...(url === undefined ? {} : { url }),
           ...(token === undefined ? {} : { token }),
           ...(only.length === 0 ? {} : { only }),
           ...(record["once"] === true ? { once: true } : {}),
+          ...(typeof record["ack"] === "boolean" ? { receipts: record["ack"] } : {}),
+          ...(instance === undefined ? {} : { instance }),
+          ...(prefetch === undefined ? {} : { prefetch }),
+          ...(concurrency === undefined ? {} : { concurrency }),
           signal: deps.stopped(),
         });
       });

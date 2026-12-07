@@ -66,6 +66,37 @@ describe("run", () => {
     expect(bare.io.err[0]).toMatch(/subscriber token/);
   });
 
+  it("takes part in receipts with --ack, its instance, prefetch and concurrency", async () => {
+    const h = await harness();
+    const seen: Request[] = [];
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+      seen.push(new Request(input, init));
+      return Promise.resolve(new Response(`id: e1\ndata: ${JSON.stringify(EVENT)}\n\n`));
+    });
+    await runCommand(runSubcommand(h.deps), {
+      rawArgs: [
+        "--config",
+        LISTENERS,
+        "--once",
+        "--ack",
+        "--instance",
+        "box",
+        "--prefetch",
+        "2",
+        "--concurrency",
+        "2",
+        "--server",
+        "http://127.0.0.1:1",
+      ],
+    });
+    const url = new URL(seen[0]?.url ?? "");
+    expect(["instance", "receipts", "prefetch"].map((name) => url.searchParams.get(name))).toEqual([
+      "box",
+      "1",
+      "2",
+    ]);
+  });
+
   it("looks for ./briefkasten.config.ts by default", async () => {
     const h = await harness();
     await runCommand(runSubcommand(h.deps), { rawArgs: ["--check"] });

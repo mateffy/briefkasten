@@ -29,6 +29,8 @@ export const ERROR_STATUS = {
   limit: 403,
   too_large: 413,
   rate_limited: 429,
+  /** A stream of a subscriber with delivery receipts, opened without declaring them (`receipts=1`). */
+  receipts_required: 400,
   /** The instance lacks what the request needs (no mail adapter, no control-plane key). */
   unavailable: 501,
 } as const;

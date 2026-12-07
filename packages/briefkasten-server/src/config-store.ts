@@ -118,6 +118,7 @@ export function storeConfigSource(options: {
       const shape = applyMutation(tenant, mutation, {
         secret: (value) => value,
         token: (token) => token,
+        delivery: (token, delivery) => ({ ...token, delivery }),
       });
       await keep(kv, { ...tenant, ...shape, version: tenant.version + 1 });
     },

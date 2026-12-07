@@ -1,4 +1,4 @@
-import { recordOf, type KeyValueStore } from "briefkasten";
+import { ALL_DELIVERY, DEFAULT_DELIVERY, recordOf, type KeyValueStore } from "briefkasten";
 
 /**
  * The migrations of the tenants a store keeps (a `multi` instance's key-value store, a Cloudflare
@@ -34,8 +34,25 @@ function secretsAsList(tenant: Readonly<Record<string, unknown>>): Record<string
   return { ...tenant, projects: Object.fromEntries(projects) };
 }
 
+/**
+ * Every subscribe token gets the default delivery policy (every connection gets every event, no
+ * receipts) and every other token none; the limits allow every delivery feature, uncapped, until
+ * a control plane's next config says otherwise.
+ */
+function deliveryPolicies(tenant: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const tokens = Object.entries(recordOf(tenant["tokens"])).map(([name, value]) => {
+    const token = recordOf(value);
+    return [name, { ...token, delivery: token["scope"] === "subscribe" ? DEFAULT_DELIVERY : null }];
+  });
+  return {
+    ...tenant,
+    limits: { ...recordOf(tenant["limits"]), delivery: ALL_DELIVERY },
+    tokens: Object.fromEntries(tokens),
+  };
+}
+
 /** The steps, in order: `STEPS[n]` takes schema `n + 1` to `n + 2`. */
-export const STEPS: readonly Step[] = [secretsAsList];
+export const STEPS: readonly Step[] = [secretsAsList, deliveryPolicies];
 
 /** The schema the stored tenants have once every step ran. */
 export const TENANTS_SCHEMA = STEPS.length + 1;

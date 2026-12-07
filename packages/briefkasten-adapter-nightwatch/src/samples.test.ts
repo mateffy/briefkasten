@@ -31,7 +31,10 @@ describe("nightwatch samples", () => {
 describe("nightwatch builders, embedded", () => {
   it("every builder's delivery, sent signed, is verified by an embedded app and runs its handlers", async () => {
     const secret = "nw_test";
-    const hooks = briefkasten({ sources: { nw: nightwatch({ secrets: [secret] }) }, log: () => undefined });
+    const hooks = briefkasten({
+      sources: { nw: nightwatch({ secrets: [secret] }) },
+      log: () => undefined,
+    });
     const titles: string[] = [];
     const events: string[] = [];
     hooks.on("nw:error", (event) => {

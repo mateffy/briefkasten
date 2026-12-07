@@ -12,8 +12,7 @@ export const slackEvents = presetAdapter(
     id: "slack-events",
     name: "Slack Events API",
     category: "chat",
-    description:
-      "Mentions, messages and reactions from a Slack app's Events API.",
+    description: "Mentions, messages and reactions from a Slack app's Events API.",
     verification:
       "Slack signs each request with HMAC-SHA256 of `v0:<timestamp>:<body>` (`X-Slack-Signature`), keyed with the app's signing secret; the timestamp must be within five minutes.",
     docs: SLACK_DOCS,
@@ -50,7 +49,13 @@ export const slackEvents = presetAdapter(
           type: "event_callback",
           event_id: "Ev0ACME1",
           event_time: 1_796_558_400,
-          event: { type: "app_mention", user: "U0ADA", text: "<@U0BOT> deploy the shop", channel: "C0SHOP", ts: "1796558400.000100" },
+          event: {
+            type: "app_mention",
+            user: "U0ADA",
+            text: "<@U0BOT> deploy the shop",
+            channel: "C0SHOP",
+            ts: "1796558400.000100",
+          },
         },
         expect: { event: "app_mention", target: "T0ACME:C0SHOP", dedupe: "Ev0ACME1" },
       },

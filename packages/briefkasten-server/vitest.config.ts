@@ -1,3 +1,4 @@
+import { coverage } from "@briefkasten/testing/coverage";
 import { defineConfig } from "vitest/config";
 import { fastTests } from "../../vitest.shared";
 
@@ -6,12 +7,9 @@ export default defineConfig({
   test: {
     ...fastTests,
     include: ["src/**/*.test.ts"],
+    // The end-to-end scenarios run in the e2e job (`vitest.e2e.config.ts`), not the unit gate.
+    exclude: ["src/e2e/**"],
     environment: "node",
-    coverage: {
-      provider: "v8",
-      include: ["src/**/*.ts"],
-      exclude: ["src/**/*.test.ts"],
-      thresholds: { 100: true, perFile: true },
-    },
+    coverage: coverage(),
   },
 });

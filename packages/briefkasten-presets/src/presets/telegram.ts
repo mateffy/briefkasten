@@ -28,14 +28,11 @@ export const telegram = presetAdapter(
     id: "telegram",
     name: "Telegram",
     category: "chat",
-    description:
-      "Messages and button presses sent to a Telegram bot.",
+    description: "Messages and button presses sent to a Telegram bot.",
     verification:
       "Telegram sends the source's secret as it is, in `X-Telegram-Bot-Api-Secret-Token`.",
     docs: "https://core.telegram.org/bots/api#setwebhook",
-    setup: [
-      "Call setWebhook with the hook URL as url and this source's secret as secret_token",
-    ],
+    setup: ["Call setWebhook with the hook URL as url and this source's secret as secret_token"],
     secret: { origin: "generated", format: "token", label: "Secret token" },
     inputs: {},
     spec: {

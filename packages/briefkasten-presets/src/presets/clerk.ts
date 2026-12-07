@@ -12,8 +12,7 @@ export const clerk = presetAdapter(
     id: "clerk",
     name: "Clerk",
     category: "identity",
-    description:
-      "Users, sessions and organizations from Clerk.",
+    description: "Users, sessions and organizations from Clerk.",
     verification:
       "Clerk sends through Svix: Standard Webhooks signatures (`svix-signature`), keyed with the endpoint's signing secret; the timestamp must be within five minutes.",
     docs: "https://clerk.com/docs/webhooks/overview",
@@ -30,7 +29,13 @@ export const clerk = presetAdapter(
       dedupe: { id: standardWebhooksId("svix") },
       respond: { accepted: { status: 200 } },
     },
-    events: eventTable(["user.created", "user.updated", "user.deleted", "session.created", "organization.created"]),
+    events: eventTable([
+      "user.created",
+      "user.updated",
+      "user.deleted",
+      "session.created",
+      "organization.created",
+    ]),
     targetDescription: "a Clerk object id, e.g. a user's",
     fixtures: [
       {
@@ -41,7 +46,12 @@ export const clerk = presetAdapter(
           type: "user.created",
           timestamp: 1_796_558_400_000,
           instance_id: "ins_acme",
-          data: { id: "user_2acme", object: "user", first_name: "Ada", email_addresses: [{ email_address: "ada@example.com" }] },
+          data: {
+            id: "user_2acme",
+            object: "user",
+            first_name: "Ada",
+            email_addresses: [{ email_address: "ada@example.com" }],
+          },
         },
         expect: { event: "user.created", target: "user_2acme", dedupe: "dlv_test" },
       },

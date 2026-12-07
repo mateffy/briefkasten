@@ -83,6 +83,8 @@ export function buildCli(deps: Deps): CommandDef {
       adapters: adaptersCommand(deps),
       route: group(deps, "route"),
       token: group(deps, "token"),
+      subscriber: group(deps, "subscriber"),
+      "dead-letters": group(deps, "dead-letters"),
       events: eventsCommand(deps),
       event: group(deps, "event"),
       usage: opCommand(deps, USAGE),

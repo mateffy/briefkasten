@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { BriefkastenEvent } from "./events";
 import {
+  commandLabel,
   createListenerRunner,
   describeListener,
   listenerRunnerFor,
@@ -201,12 +202,37 @@ describe("createListenerRunner", () => {
         });
       },
     });
-    engine.handle(event({ id: "1" }));
-    engine.handle(event({ id: "2" }));
-    engine.handle(event({ id: "3" }));
+    void engine.handle(event({ id: "1" }));
+    void engine.handle(event({ id: "2" }));
+    void engine.handle(event({ id: "3" }));
     await engine.drain();
     expect(order).toEqual(["1", "2", "3"]);
     expect(maxConcurrent).toBe(1);
+  });
+
+  it("aborts the listeners of an event whose delivery's signal aborts", async () => {
+    const listeners = resolveListeners([
+      { name: "q", on: "*:github:**", exec: "echo" },
+      { name: "p", on: "*:github:**", exec: "echo", concurrency: "parallel" },
+      { name: "d", on: "*:github:**", exec: "echo", concurrency: "drop" },
+    ]);
+    const aborted: string[] = [];
+    const engine = createListenerRunner({
+      listeners,
+      execute: (listener, _event, signal) =>
+        new Promise<void>((resolve) => {
+          signal.addEventListener("abort", () => {
+            aborted.push(listener.name);
+            resolve();
+          });
+        }),
+    });
+    const delivery = new AbortController();
+    const running = engine.handle(event({ id: "1" }), delivery.signal);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    delivery.abort(new Error("revoked"));
+    await running;
+    expect(aborted.toSorted()).toEqual(["d", "p", "q"]);
   });
 
   it("drops events while a drop-policy listener is busy", async () => {
@@ -226,8 +252,8 @@ describe("createListenerRunner", () => {
       },
       log: collectLog(log),
     });
-    engine.handle(event({ id: "1" }));
-    engine.handle(event({ id: "2" }));
+    void engine.handle(event({ id: "1" }));
+    void engine.handle(event({ id: "2" }));
     expect(started).toBe(1);
     expect(log.some((line) => line.level === "warn" && line.message.includes("dropped"))).toBe(
       true,
@@ -256,8 +282,8 @@ describe("createListenerRunner", () => {
         });
       },
     });
-    engine.handle(event({ id: "1" }));
-    engine.handle(event({ id: "2" }));
+    void engine.handle(event({ id: "1" }));
+    void engine.handle(event({ id: "2" }));
     await engine.drain();
     expect(maxConcurrent).toBe(2);
   });
@@ -274,7 +300,7 @@ describe("createListenerRunner", () => {
         return Promise.resolve();
       },
     });
-    engine.handle(event());
+    void engine.handle(event());
     await engine.drain();
     expect(started).toBe(0);
   });
@@ -296,7 +322,7 @@ describe("createListenerRunner", () => {
         }),
       log: collectLog(log),
     });
-    engine.handle(event());
+    void engine.handle(event());
     await engine.drain();
     expect(aborted).toBe(true);
     expect(log.some((line) => line.level === "warn" && line.message.includes("timed out"))).toBe(
@@ -316,8 +342,8 @@ describe("createListenerRunner", () => {
       },
       log: collectLog(log),
     });
-    engine.handle(event({ id: "1" }));
-    engine.handle(event({ id: "2" }));
+    void engine.handle(event({ id: "1" }));
+    void engine.handle(event({ id: "2" }));
     await engine.drain();
     expect(calls).toBe(2);
     expect(log.some((line) => line.level === "error" && line.message.includes("kaboom"))).toBe(
@@ -341,11 +367,14 @@ describe("createListenerRunner", () => {
         });
       },
     });
-    engine.handle(event({ id: "1" }));
+    void engine.handle(event({ id: "1" }));
+    // Queued behind the first: it never starts once the runner closed.
+    void engine.handle(event({ id: "2" }));
     // Let the queue start the execution before shutting down.
     await Promise.resolve();
     await engine.close();
-    engine.handle(event({ id: "2" }));
+    void engine.handle(event({ id: "3" }));
+    await engine.drain();
     expect(aborted).toBe(true);
     expect(calls).toBe(1);
     expect(engine.listeners).toHaveLength(1);
@@ -363,7 +392,7 @@ describe("createListenerRunner", () => {
         return Promise.resolve();
       },
     });
-    engine.handle(event({ target: "other/repo:refs/heads/main" }));
+    void engine.handle(event({ target: "other/repo:refs/heads/main" }));
     await engine.drain();
     expect(calls).toBe(0);
   });
@@ -403,10 +432,11 @@ describe("listenerRunnerFor", () => {
       0,
     );
     const run = listenerRunnerFor(listener, event(), new AbortController().signal);
-    const result = await run(["node", "-e", "console.log(process.env.LISTENER_ENV)"], {
-      env: { LISTENER_ENV: "override" },
-    });
-    expect(result.stdout.trim()).toBe("override");
+    const result = await run(
+      ["node", "-e", "console.log(process.env.LISTENER_ENV, process.cwd())"],
+      { env: { LISTENER_ENV: "override" }, cwd: "/", timeoutMs: 30_000 },
+    );
+    expect(result.stdout.trim()).toBe("override /");
   });
 
   it("kills the child when the signal aborts", async () => {
@@ -418,5 +448,24 @@ describe("listenerRunnerFor", () => {
     const result = await pending;
     expect(result.ok).toBe(false);
     expect(result.exitCode).not.toBe(0);
+  });
+});
+
+describe("commandLabel", () => {
+  it("shows a shell command as it is, and an argv joined by spaces", () => {
+    expect(commandLabel("deploy.sh --now")).toBe("deploy.sh --now");
+    expect(commandLabel(["deploy.sh", "--now"])).toBe("deploy.sh --now");
+  });
+});
+
+describe("createListenerRunner's default log", () => {
+  it("writes to standard error", async () => {
+    const write = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const engine = createListenerRunner({
+      listeners: resolveListeners([{ name: "boom", on: "*:github:**", exec: "echo" }]),
+      execute: () => Promise.reject(new Error("kaboom")),
+    });
+    await engine.handle(event());
+    expect(write).toHaveBeenCalledWith('briefkasten error: listener "boom" failed: kaboom\n');
   });
 });

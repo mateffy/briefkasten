@@ -10,8 +10,7 @@ export const supabase = presetAdapter(
     id: "supabase",
     name: "Supabase database webhooks",
     category: "data",
-    description:
-      "Row inserts, updates and deletes from a Supabase database.",
+    description: "Row inserts, updates and deletes from a Supabase database.",
     verification:
       "Supabase does not sign; the webhook sends the source's secret as `Authorization: Bearer <secret>`, a header you set on it.",
     docs: "https://supabase.com/docs/guides/database/webhooks",
@@ -45,7 +44,13 @@ export const supabase = presetAdapter(
       {
         event: "public.orders.DELETE",
         title: "A row was deleted",
-        payload: { type: "DELETE", table: "orders", schema: "public", record: null, old_record: { id: 7 } },
+        payload: {
+          type: "DELETE",
+          table: "orders",
+          schema: "public",
+          record: null,
+          old_record: { id: 7 },
+        },
         expect: { event: "public.orders.DELETE", target: "7" },
       },
     ],

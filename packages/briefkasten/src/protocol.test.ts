@@ -8,6 +8,14 @@ import {
   encodeWs,
   readSse,
   type StreamItem,
+  InstanceId,
+  MAX_ERROR_BYTES,
+  decodeClientMessage,
+  encodeClientMessage,
+  trimError,
+  truncateBytes,
+  type ClientMessage,
+  type Hello,
 } from "./protocol";
 
 const event: BriefkastenEvent = {
@@ -111,5 +119,77 @@ describe("readSse", () => {
       },
     });
     expect(await all(readSse(failing))).toEqual([]);
+  });
+});
+
+describe("delivery messages", () => {
+  const hello: Hello = {
+    instance: "web-1",
+    subscriber: "workers",
+    mode: "one",
+    receipts: { timeoutMs: 60_000, errors: true, retryMs: 10_000 },
+    prefetch: 10,
+  };
+  const delivery = { id: "dl_1", attempt: 2, leaseMs: 60_000 };
+  const items: StreamItem[] = [
+    { kind: "hello", hello },
+    { kind: "event", event, delivery },
+    { kind: "revoke", delivery: "dl_1", reason: "expired" },
+  ];
+
+  it("round-trip over SSE as named frames, and over a WebSocket", () => {
+    expect(items.map((item) => decodeSse(encodeSse(item).trimEnd()))).toEqual(items);
+    expect(items.map((item) => decodeWs(encodeWs(item)))).toEqual(items);
+    expect(encodeSse({ kind: "event", event, delivery })).toContain("event: delivery\n");
+    expect(encodeWs({ kind: "hello", hello })).toBe(JSON.stringify({ type: "hello", ...hello }));
+  });
+
+  it("leave an event without a delivery byte for byte as it always was", () => {
+    expect(encodeWs({ kind: "event", event })).toBe(JSON.stringify({ type: "event", event }));
+    expect(encodeSse({ kind: "event", event })).toBe(
+      `id: ${event.id}\nevent: event\ndata: ${JSON.stringify(event)}\n\n`,
+    );
+  });
+
+  it("read nothing from a broken hello, revoke or delivery frame", () => {
+    for (const name of ["hello", "revoke", "delivery"]) {
+      expect(decodeSse(`event: ${name}\ndata: {"no":1}`)).toBeUndefined();
+    }
+  });
+
+  it("read a client's receipts and extends, and nothing else", () => {
+    const receipts: ClientMessage = {
+      type: "receipts",
+      receipts: [
+        { delivery: "dl_1", outcome: "failed", durationMs: 3, retryIn: 5, error: { message: "x" } },
+      ],
+    };
+    const extend: ClientMessage = {
+      type: "extend",
+      deliveries: [{ delivery: "dl_1", leaseMs: 5 }],
+    };
+    expect(decodeClientMessage(encodeClientMessage(receipts))).toEqual(receipts);
+    expect(decodeClientMessage(encodeClientMessage(extend))).toEqual(extend);
+    expect(decodeClientMessage("ping")).toBeUndefined();
+    expect(decodeClientMessage(JSON.stringify({ type: "receipts", receipts: [] }))).toBeUndefined();
+    expect(InstanceId.safeParse("web-7f9c.a_b").success).toBe(true);
+    expect(InstanceId.safeParse("no spaces").success).toBe(false);
+  });
+
+  it("trim an error to 2 KB: the message to 512 bytes, the type to 128, the stack the rest", () => {
+    const trimmed = trimError({
+      message: "m".repeat(600),
+      type: "t".repeat(200),
+      stack: "s".repeat(4000),
+    });
+    expect(trimmed.message.length).toBe(512);
+    expect(trimmed.type?.length).toBe(128);
+    expect(
+      trimmed.message.length + (trimmed.type?.length ?? 0) + (trimmed.stack?.length ?? 0),
+    ).toBe(MAX_ERROR_BYTES);
+    expect(trimError({ message: "short" })).toEqual({ message: "short" });
+    expect(trimError({ message: "x", stack: "" }).stack).toBeUndefined();
+    expect(truncateBytes("äää", 3)).toBe("ä");
+    expect(truncateBytes("abc", 5)).toBe("abc");
   });
 });

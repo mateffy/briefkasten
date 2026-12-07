@@ -11,10 +11,16 @@ describe("the slack-events preset", () => {
   conformance(slackEvents);
 
   it("answers Slack's url_verification with its challenge, once verified", async () => {
-    const body = JSON.stringify({ type: "url_verification", challenge: "3eZbrw1aBm2rZgRNFdxV2595E9CY3gmdALWMmHkvFXO7tYXAYM8P" });
+    const body = JSON.stringify({
+      type: "url_verification",
+      challenge: "3eZbrw1aBm2rZgRNFdxV2595E9CY3gmdALWMmHkvFXO7tYXAYM8P",
+    });
     const t = String(NOW / 1000);
     const signature = await hmacHex(testSecret("hex"), `v0:${t}:${body}`);
-    const instance = slackEvents.create({}, { tenant: "t", project: "p", source: "slack", secrets: [testSecret("hex")], now: () => NOW });
+    const instance = slackEvents.create(
+      {},
+      { tenant: "t", project: "p", source: "slack", secrets: [testSecret("hex")], now: () => NOW },
+    );
     const answer = await instance.handleWebhook(
       new Request("https://hooks.example/x", {
         method: "POST",
@@ -23,7 +29,9 @@ describe("the slack-events preset", () => {
       }),
       { rest: "" },
     );
-    expect(await answer.response.json()).toEqual({ challenge: "3eZbrw1aBm2rZgRNFdxV2595E9CY3gmdALWMmHkvFXO7tYXAYM8P" });
+    expect(await answer.response.json()).toEqual({
+      challenge: "3eZbrw1aBm2rZgRNFdxV2595E9CY3gmdALWMmHkvFXO7tYXAYM8P",
+    });
     expect(answer.events).toEqual([]);
   });
 });

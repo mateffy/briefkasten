@@ -30,6 +30,7 @@ export {
   STREAM_TRANSPORTS,
   messageInbox,
   streamItems,
+  streamUrl,
   webSocketConnector,
   webSocketUrl,
 } from "./stream-client";
@@ -42,6 +43,7 @@ export type {
   WebSocketLike,
 } from "./stream-client";
 export { env } from "./config";
+export { INSTANCE_ENV, instanceId } from "./instance";
 export {
   base62Token,
   canonicalJson,
@@ -64,6 +66,7 @@ export {
   SecretValue,
   SourceDocument,
   TokenDocument,
+  configSubscriber,
   fileTenantOf,
   parseDocument,
   settingsOf,
@@ -130,6 +133,26 @@ export type {
   NodeResponse,
 } from "./embedded";
 export { connect } from "./inbox";
+export {
+  AlreadyRunning,
+  idempotent,
+  memoryIdempotency,
+  redisIdempotency,
+  sqlIdempotency,
+} from "./idempotent";
+export type { Claim, IdempotencyStore, IdempotentOptions, RedisLike, SqlQuery } from "./idempotent";
+export {
+  FLUSH_COUNT,
+  FLUSH_MS,
+  Outbox,
+  ReceiptFailure,
+  Tracker,
+  errorOf,
+  exitFailure,
+  settleBy,
+  systemClock,
+} from "./receipts";
+export type { Clock, Delivered, NackOptions, Sender, TrackerOptions } from "./receipts";
 export type { ConnectOptions, Inbox } from "./inbox";
 export type { Handler, HandlerContext, RetryOptions } from "./handlers";
 export type {

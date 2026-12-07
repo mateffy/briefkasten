@@ -1,5 +1,7 @@
 import { z } from "zod";
 import type { StoredSecret } from "./secrets";
+import { messageOf } from "./messages";
+import { parseTemplate } from "./spec/template";
 
 /**
  * The model: a tenant owns projects; a project groups sources (one webhook sender each) and the
@@ -42,6 +44,37 @@ export type Mode = z.infer<typeof Mode>;
 export const Scope = z.enum(["admin", "manage", "subscribe"]);
 export type Scope = z.infer<typeof Scope>;
 
+/** The delivery modes a subscriber can have. */
+export const DeliveryMode = z.enum(["all", "one"]);
+export type DeliveryMode = z.infer<typeof DeliveryMode>;
+
+/**
+ * What a tenant's subscribers may use of delivery: its modes, receipts, and caps. A subscriber's
+ * policy outside them is refused when the config is read; the gateway enforces the caps live.
+ */
+export const DeliveryLimits = z.object({
+  /** The modes a subscriber may choose; `all` is always among them. */
+  modes: z
+    .array(DeliveryMode)
+    .min(1)
+    .refine((modes) => modes.includes("all"), "every plan has mode all"),
+  /** Whether a subscriber may turn on delivery receipts. */
+  receipts: z.boolean(),
+  /** At most this many connected instances per subscriber; `null` is unlimited. */
+  maxInstances: z.number().int().positive().nullable(),
+  /** At most this many events in flight per instance (it caps the prefetch); `null` is unlimited. */
+  maxInFlight: z.number().int().positive().nullable(),
+});
+export type DeliveryLimits = z.infer<typeof DeliveryLimits>;
+
+/** Every delivery feature, uncapped: a self-hosted instance's. */
+export const ALL_DELIVERY: DeliveryLimits = {
+  modes: ["all", "one"],
+  receipts: true,
+  maxInstances: null,
+  maxInFlight: null,
+};
+
 /** A tenant's limits. `null` is unlimited. */
 export const Limits = z.object({
   eventsPerMonth: z.number().int().nonnegative().nullable(),
@@ -52,6 +85,7 @@ export const Limits = z.object({
   ratePerSourcePerMinute: z.number().int().positive().nullable(),
   /** Over the monthly budget: keep accepting but hold delivery, or refuse with 429. */
   overLimit: z.enum(["hold", "refuse"]),
+  delivery: DeliveryLimits,
 });
 export type Limits = z.infer<typeof Limits>;
 
@@ -65,6 +99,7 @@ export const NO_LIMITS: Limits = {
   retentionDays: DEFAULT_RETENTION_DAYS,
   ratePerSourcePerMinute: null,
   overLimit: "refuse",
+  delivery: ALL_DELIVERY,
 };
 
 const GLOB_LIMIT = 200;
@@ -84,16 +119,123 @@ export type Route = z.infer<typeof Route>;
 
 export const Sha256 = z.string().regex(/^[0-9a-f]{64}$/, "a SHA-256 hash in lower-case hex");
 
-/** A token as it is kept: only its hash. */
-export const Token = z.object({
-  scope: Scope,
-  /** The one project it is limited to, or `null` for every project of the tenant. */
-  project: Name.nullable(),
-  /** Address globs (`<project>:<adapter>:<source>:<target>:<event>`); empty is everything. */
-  filters: z.array(z.string().min(1).max(GLOB_LIMIT)),
-  tokenSha256: Sha256,
-  createdAt: z.string(),
+// ── Delivery: how a subscriber's instances share its events, and what they report back ──
+
+/** The longest sticky key template. */
+const KEY_LIMIT = 200;
+/** Caps (docs/briefkasten-protocol.md §4): fixed, not plan fields. */
+export const MAX_PREFETCH = 1000;
+export const MAX_ATTEMPTS = 50;
+export const MAX_TIMEOUT_SECONDS = 3600;
+const MAX_INITIAL_SECONDS = 3600;
+const MAX_BACKOFF_SECONDS = 86_400;
+
+/** How a `one` group picks the instance for an event. */
+export const Strategy = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("round-robin") }),
+  /** Fewest events in flight; needs receipts (without them nothing is ever in flight). */
+  z.object({ kind: z.literal("least-busy") }),
+  z.object({ kind: z.literal("random") }),
+  /**
+   * The same key to the same instance (rendezvous hashing over the live instances). `key` is a
+   * template in the engine's grammar, read over the event. With receipts, one key's events are
+   * handled strictly in order.
+   */
+  z.object({
+    kind: z.literal("sticky"),
+    key: z
+      .string()
+      .min(1)
+      .max(KEY_LIMIT)
+      .superRefine((key, context) => {
+        try {
+          parseTemplate(key, "event");
+        } catch (error) {
+          context.addIssue({ code: "custom", message: messageOf(error) });
+        }
+      }),
+  }),
+]);
+export type Strategy = z.infer<typeof Strategy>;
+
+export const Backoff = z.object({
+  kind: z.enum(["fixed", "exponential"]),
+  /** The wait before the second attempt. */
+  initialSeconds: z.number().int().min(0).max(MAX_INITIAL_SECONDS),
+  /** The longest wait (exponential doubles up to it). */
+  maxSeconds: z.number().int().min(1).max(MAX_BACKOFF_SECONDS),
 });
+export type Backoff = z.infer<typeof Backoff>;
+
+/** Delivery receipts: each connection reports each event's outcome. An ack is a `done` receipt. */
+export const Receipts = z.object({
+  /** How long an instance holds an event before it counts as lost (its lease). */
+  timeoutSeconds: z.number().int().min(1).max(MAX_TIMEOUT_SECONDS),
+  /** Attempts in all, the first one included; after the last the event is dead-lettered. */
+  attempts: z.number().int().min(1).max(MAX_ATTEMPTS),
+  backoff: Backoff,
+  /** Keep a failed receipt's error (message, type, stack). Off: outcomes only ("just acks"). */
+  errors: z.boolean(),
+});
+export type Receipts = z.infer<typeof Receipts>;
+
+const NEEDS_RECEIPTS =
+  "needs receipts: without them nothing is ever in flight, so there is nothing to count";
+
+export const DeliveryPolicy = z
+  .discriminatedUnion("mode", [
+    /** Every open connection gets every event (the default). */
+    z.object({ mode: z.literal("all"), receipts: Receipts.nullable() }),
+    /** Each event to exactly one live connection. */
+    z.object({
+      mode: z.literal("one"),
+      strategy: Strategy,
+      /** At most this many events in flight per instance; needs receipts. */
+      prefetch: z.number().int().min(1).max(MAX_PREFETCH).nullable(),
+      receipts: Receipts.nullable(),
+    }),
+  ])
+  .superRefine((policy, context) => {
+    if (policy.mode !== "one" || policy.receipts !== null) {
+      return;
+    }
+    if (policy.strategy.kind === "least-busy") {
+      context.addIssue({
+        code: "custom",
+        path: ["strategy"],
+        message: `least-busy ${NEEDS_RECEIPTS}`,
+      });
+    }
+    if (policy.prefetch !== null) {
+      context.addIssue({
+        code: "custom",
+        path: ["prefetch"],
+        message: `prefetch ${NEEDS_RECEIPTS}`,
+      });
+    }
+  });
+export type DeliveryPolicy = z.infer<typeof DeliveryPolicy>;
+
+/** A subscriber's policy when none is chosen: every connection gets every event, no receipts. */
+export const DEFAULT_DELIVERY: DeliveryPolicy = { mode: "all", receipts: null };
+
+/** A token as it is kept: only its hash. */
+export const Token = z
+  .object({
+    scope: Scope,
+    /** The one project it is limited to, or `null` for every project of the tenant. */
+    project: Name.nullable(),
+    /** Address globs (`<project>:<adapter>:<source>:<target>:<event>`); empty is everything. */
+    filters: z.array(z.string().min(1).max(GLOB_LIMIT)),
+    tokenSha256: Sha256,
+    createdAt: z.string(),
+    /** A subscriber's delivery policy; `null` for a manage or admin token. */
+    delivery: DeliveryPolicy.nullable(),
+  })
+  .refine((token) => (token.scope === "subscribe") === (token.delivery !== null), {
+    path: ["delivery"],
+    message: "a subscribe token has a delivery policy, and only a subscribe token",
+  });
 export type Token = z.infer<typeof Token>;
 
 /**
@@ -165,4 +307,29 @@ export function withDefaultProject<X extends TenantShape<unknown, unknown>>(shap
 /** Whether `name` is a valid {@link Name}. */
 export function isName(name: string): boolean {
   return Name.safeParse(name).success;
+}
+
+/** Why a delivery policy is outside a tenant's delivery limits, naming its field; nothing when inside. */
+export function deliveryRefusal(
+  policy: DeliveryPolicy,
+  limits: DeliveryLimits,
+): { readonly field: string; readonly message: string } | undefined {
+  if (!limits.modes.includes(policy.mode)) {
+    return { field: "delivery.mode", message: `the plan does not allow mode ${policy.mode}` };
+  }
+  if (policy.receipts !== null && !limits.receipts) {
+    return { field: "delivery.receipts", message: "the plan does not allow delivery receipts" };
+  }
+  if (
+    policy.mode === "one" &&
+    policy.prefetch !== null &&
+    limits.maxInFlight !== null &&
+    policy.prefetch > limits.maxInFlight
+  ) {
+    return {
+      field: "delivery.prefetch",
+      message: `the plan allows at most ${limits.maxInFlight} events in flight per instance`,
+    };
+  }
+  return undefined;
 }

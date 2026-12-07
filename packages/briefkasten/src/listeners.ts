@@ -1,9 +1,8 @@
 import { z } from "zod";
 import type { ActionCaller } from "./adapter";
 import { ConfigError, zodErrorSummary } from "./errors";
-import { eventAddress, type BriefkastenEvent } from "./events";
+import { compilePattern, eventAddress, matchesCompiled, type BriefkastenEvent } from "./events";
 import { runForEvent, type RunOptions, type RunResult } from "./exec";
-import { compileFilters, matchesAny } from "./glob";
 import { messageOf } from "./messages";
 
 /**
@@ -78,15 +77,13 @@ export function listen(
   definition: Omit<ListenerDefinition, "name" | "on"> & { readonly name?: string },
 ): ListenerDefinition {
   const addresses = typeof address === "string" ? [address] : address;
+  const name = definition.name ?? addresses.join("|");
   const first = addresses[0];
   const split = first === undefined ? undefined : splitAddress(first);
-  const eventName = split?.event;
-  return {
-    ...definition,
-    name: definition.name ?? addresses.join("|"),
-    on: eventName === undefined ? address : `*:${split?.source ?? "*"}:**`,
-    ...(eventName === undefined ? {} : { event: eventName }),
-  };
+  if (split?.event === undefined) {
+    return { ...definition, name, on: address };
+  }
+  return { ...definition, name, on: `*:${split.source}:**`, event: split.event };
 }
 
 /** Split `adapter:event` for the factory; anything with a glob stays a glob. */
@@ -152,7 +149,7 @@ export function resolveListeners(definitions: unknown): ResolvedListener[] {
     resolved.push({
       name: definition.name,
       patterns,
-      filters: compileFilters(patterns),
+      filters: patterns.map(compilePattern),
       eventName: definition.event,
       exec: definition.exec,
       run: definition.run,
@@ -170,7 +167,7 @@ export function matchesListener(listener: ResolvedListener, event: BriefkastenEv
   if (listener.eventName !== undefined && listener.eventName !== event.event) {
     return false;
   }
-  return matchesAny(listener.filters, eventAddress(event));
+  return matchesCompiled(listener.filters, event);
 }
 
 function timeoutLabel(timeoutMs: number | undefined): string {
@@ -196,8 +193,12 @@ export function describeListener(listener: ResolvedListener): string {
 
 export interface ListenerRunner {
   readonly listeners: readonly ResolvedListener[];
-  /** Dispatch an event to every matching listener; never blocks or rejects. */
-  handle(event: BriefkastenEvent): void;
+  /**
+   * Dispatch an event to every matching listener; never rejects. Resolves, once they ran, with
+   * what each that failed threw: what a delivery receipt reports. `signal` (the delivery's) aborts
+   * the listeners it starts.
+   */
+  handle(event: BriefkastenEvent, signal?: AbortSignal): Promise<readonly unknown[]>;
   /** Resolves once every queued and in-flight handler has settled. */
   drain(): Promise<void>;
   /** Stop accepting work, abort in-flight handlers, then drain. */
@@ -227,28 +228,32 @@ function defaultLog(level: ListenerLogLevel, message: string): void {
 export function createListenerRunner(options: ListenerRunnerOptions): ListenerRunner {
   const log = options.log ?? defaultLog;
   const active = options.listeners.filter((listener) => listener.enabled);
-  const pending = new Set<Promise<void>>();
+  const pending = new Set<Promise<unknown>>();
   const controllers = new Set<AbortController>();
   const tails = new Map<string, Promise<void>>();
   const busy = new Set<string>();
   let closed = false;
 
-  function track(promise: Promise<void>): Promise<void> {
-    const tracked = promise
-      .catch(() => undefined)
-      .finally(() => {
-        pending.delete(tracked);
-      });
+  function track(promise: Promise<unknown>): Promise<unknown> {
+    // What is tracked never rejects: `execute` turns a failure into its answer.
+    const tracked = promise.finally(() => {
+      pending.delete(tracked);
+    });
     pending.add(tracked);
     return tracked;
   }
 
-  function execute(listener: ResolvedListener, event: BriefkastenEvent): Promise<void> {
+  function execute(
+    listener: ResolvedListener,
+    event: BriefkastenEvent,
+    signal: AbortSignal | undefined,
+  ): Promise<unknown> {
     if (closed) {
-      return Promise.resolve();
+      return Promise.resolve(undefined);
     }
     const controller = new AbortController();
     controllers.add(controller);
+    signal?.addEventListener("abort", () => controller.abort(signal.reason), { once: true });
     let timer: ReturnType<typeof setTimeout> | undefined;
     if (listener.timeoutMs !== undefined) {
       timer = setTimeout(() => {
@@ -262,8 +267,10 @@ export function createListenerRunner(options: ListenerRunnerOptions): ListenerRu
     return track(
       options
         .execute(listener, event, controller.signal)
+        .then(() => undefined)
         .catch((error: unknown) => {
           log("error", `listener "${listener.name}" failed: ${messageOf(error)}`);
+          return error;
         })
         .finally(() => {
           if (timer !== undefined) {
@@ -274,25 +281,33 @@ export function createListenerRunner(options: ListenerRunnerOptions): ListenerRu
     );
   }
 
-  function enqueue(listener: ResolvedListener, event: BriefkastenEvent): Promise<void> {
+  function enqueue(
+    listener: ResolvedListener,
+    event: BriefkastenEvent,
+    signal: AbortSignal | undefined,
+  ): Promise<unknown> {
     const previous = tails.get(listener.name) ?? Promise.resolve();
-    const next = previous.then(() => execute(listener, event));
-    tails.set(listener.name, next);
+    const next = previous.then(() => execute(listener, event, signal));
+    tails.set(
+      listener.name,
+      next.then(() => undefined),
+    );
     return track(next);
   }
 
   return {
     listeners: options.listeners,
-    handle: (event): void => {
+    handle: async (event, signal): Promise<readonly unknown[]> => {
       if (closed) {
-        return;
+        return [];
       }
+      const runs: Promise<unknown>[] = [];
       for (const listener of active) {
         if (!matchesListener(listener, event)) {
           continue;
         }
         if (listener.concurrency === "parallel") {
-          void execute(listener, event);
+          runs.push(execute(listener, event, signal));
           continue;
         }
         if (listener.concurrency === "drop") {
@@ -301,13 +316,16 @@ export function createListenerRunner(options: ListenerRunnerOptions): ListenerRu
             continue;
           }
           busy.add(listener.name);
-          void execute(listener, event).finally(() => {
-            busy.delete(listener.name);
-          });
+          runs.push(
+            execute(listener, event, signal).finally(() => {
+              busy.delete(listener.name);
+            }),
+          );
           continue;
         }
-        void enqueue(listener, event);
+        runs.push(enqueue(listener, event, signal));
       }
+      return (await Promise.all(runs)).filter((failure) => failure !== undefined);
     },
     drain: async (): Promise<void> => {
       while (pending.size > 0) {

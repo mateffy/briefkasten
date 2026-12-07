@@ -3,9 +3,8 @@ import {
   BriefkastenError,
   MODES,
   READERS,
+  RECEIPTS_SUFFIX,
   STREAM_PATH,
-  TENANT_HEADER,
-  WS_PROTOCOL,
   messageOf,
   randomBytes,
   zodErrorSummary,
@@ -20,7 +19,6 @@ import {
   type Principal,
   type Runtime,
   type TokenVerifier,
-  tokenAllows,
 } from "briefkasten";
 import { Login, sessionVerifier, signedVerifier, staticVerifier, verifyToken } from "./auth";
 import {
@@ -41,7 +39,6 @@ import { Ingest } from "./ingest";
 import { Budget, RateLimiter } from "./limits";
 import { createHandlers } from "./management";
 import type { CallContext, Handlers } from "./management-scope";
-import { routedTo } from "./routing";
 import {
   allSources,
   hookUrlOf,
@@ -50,7 +47,11 @@ import {
   type GatewayState,
   type SourceRef,
 } from "./state";
-import { Fanout, openSession, type StreamSession } from "./stream";
+import { policyOf } from "./delivery/policy";
+import type { DeliveryStore } from "./delivery/store";
+import { gatewayDelivery } from "./gateway-delivery";
+import { streamOpener } from "./gateway-stream";
+import { Fanout, type StreamSession } from "./stream";
 
 /**
  * The gateway: one `fetch` handler for every route, on any runtime that speaks Request and
@@ -74,6 +75,13 @@ export interface GatewayDeps {
   readonly config: ConfigSource;
   readonly store: EventStore;
   readonly kv: KeyValueStore;
+  /** Where the dispatcher keeps the group cursors and open deliveries (the event store's database). */
+  readonly delivery: DeliveryStore;
+  /**
+   * Asks the runtime to call `tick` at this time (a Durable Object's alarm). Without it, a
+   * `setTimeout` calls it, which is right on a runtime that stays up.
+   */
+  readonly wake?: (at: number) => void;
   readonly adapters: AdapterRegistry;
   readonly mailer?: Mailer;
   /** More ways to recognise a token, tried after the built-in ones. */
@@ -114,10 +122,15 @@ export interface Gateway {
   start(): Promise<void>;
   /** Loads the config again. */
   reload(): Promise<void>;
+  /** The dispatcher's timers: leases that ran out, retries due, graces over. */
+  tick(): Promise<void>;
+  /** Drops what is past the retention (events, and dead letters counted from when they died); answers how many events. */
+  prune(): Promise<number>;
   close(): Promise<void>;
 }
 
 const PRUNE_MS = 10 * 60 * 1000;
+/** A generated instance id: `i_` and 12 base62 characters. */
 const DAY_MS = 86_400_000;
 
 export async function createGateway(deps: GatewayDeps): Promise<Gateway> {
@@ -126,6 +139,26 @@ export async function createGateway(deps: GatewayDeps): Promise<Gateway> {
   let state: GatewayState = stateOf(await deps.config.load());
   const current = (): GatewayState => state;
   const fanout = new Fanout();
+  const delivery = gatewayDelivery({
+    store: deps.store,
+    delivery: deps.delivery,
+    fanout,
+    runtime,
+    log,
+    tenant: (name) => state.tenants.get(name),
+    ...(deps.wake === undefined ? {} : { wake: deps.wake }),
+  });
+  const { driver } = delivery;
+  const openStream = streamOpener({
+    state: current,
+    principalOf: (request) => principalOf(request),
+    store: deps.store,
+    fanout,
+    runtime,
+    log,
+    delivery,
+  });
+  await driver.restore();
   const instances = new Instances(deps.adapters, runtime.now);
   const budget = new Budget(deps.store, runtime.now);
   const ingest = new Ingest({
@@ -134,6 +167,7 @@ export async function createGateway(deps: GatewayDeps): Promise<Gateway> {
     store: deps.store,
     kv: deps.kv,
     fanout,
+    driver,
     limiter: new RateLimiter(runtime.now),
     budget,
     runtime,
@@ -167,8 +201,31 @@ export async function createGateway(deps: GatewayDeps): Promise<Gateway> {
     }
   }
 
+  /** A subscriber's delivery policy changed (or it went): its streams reconnect under the new one. */
+  async function reconcile(before: GatewayState, after: GatewayState): Promise<void> {
+    const names = new Set([...before.tenants.keys(), ...after.tenants.keys()]);
+    for (const name of names) {
+      const was = before.tenants.get(name);
+      const is = after.tenants.get(name);
+      const subscribers = new Set([
+        ...Object.keys(was?.tokens ?? {}),
+        ...Object.keys(is?.tokens ?? {}),
+      ]);
+      for (const subscriber of subscribers) {
+        if (
+          JSON.stringify(policyOf(was, subscriber)) !== JSON.stringify(policyOf(is, subscriber))
+        ) {
+          fanout.reset(name, subscriber);
+        }
+      }
+      await driver.reconcile(was, is);
+    }
+  }
+
   async function reload(): Promise<void> {
+    const before = state;
     state = stateOf(await deps.config.load());
+    await reconcile(before, state);
   }
 
   const handlers: Handlers = createHandlers({
@@ -178,7 +235,9 @@ export async function createGateway(deps: GatewayDeps): Promise<Gateway> {
     instances,
     adapters: deps.adapters,
     store: deps.store,
+    delivery: deps.delivery,
     fanout,
+    driver,
     ingest,
     login,
     budget,
@@ -226,101 +285,6 @@ export async function createGateway(deps: GatewayDeps): Promise<Gateway> {
     throw new BriefkastenError("not_found", `no route ${request.method} ${path}`);
   }
 
-  /** The stream's tenant and who may see what, for a request. */
-  async function openStream(request: Request): Promise<StreamOpening> {
-    try {
-      const url = new URL(request.url);
-      const path = pathOf(url);
-      const principal = await principalOf(request);
-      if (principal === undefined) {
-        throw new BriefkastenError("unauthorized", "a bearer token is required");
-      }
-      const inPath = TENANT_STREAM.exec(path);
-      const named = inPath === null ? namedTenant(request) : decodeURIComponent(String(inPath[1]));
-      let tenantName: string;
-      if (principal.kind === "admin") {
-        if (named === undefined) {
-          throw new BriefkastenError(
-            "bad_request",
-            `an admin token names the tenant: the ${TENANT_HEADER} header`,
-          );
-        }
-        tenantName = named;
-      } else {
-        if (named !== undefined && named !== principal.tenant) {
-          throw new BriefkastenError("forbidden", "this token belongs to another tenant");
-        }
-        tenantName = principal.tenant;
-      }
-      const tenant = state.tenants.get(tenantName);
-      if (tenant === undefined) {
-        throw new BriefkastenError("not_found", `no tenant ${tenantName}`);
-      }
-      if (tenant.status === "suspended") {
-        throw new BriefkastenError("tenant_suspended", "this tenant is suspended");
-      }
-      const since = (
-        request.headers.get("last-event-id") ??
-        url.searchParams.get("since") ??
-        ""
-      ).trim();
-      const project = url.searchParams.get("project") ?? undefined;
-      const filters = url.searchParams
-        .getAll("filter")
-        .flatMap((value) => value.split(","))
-        .map((value) => value.trim())
-        .filter((value) => value.length > 0);
-      const subscriber =
-        principal.kind === "tenant" && principal.scope === "subscribe" ? principal.name : undefined;
-      const session = openSession(
-        {
-          store: deps.store,
-          fanout,
-          now: runtime.now,
-          log,
-          delivered: (event) => {
-            void deps.store.meter({
-              tenant: event.tenant,
-              at: runtime.now(),
-              project: event.project,
-              source: event.source,
-              event: event.event,
-              counts: { deliveries: 1 },
-            });
-          },
-        },
-        {
-          tenant: tenantName,
-          ...(subscriber === undefined ? {} : { subscriber }),
-          allowed: (event) => {
-            if (principal.kind === "admin") {
-              return true;
-            }
-            const live = state.tenants.get(tenantName);
-            return (
-              live !== undefined &&
-              tokenAllows(principal, event) &&
-              (subscriber === undefined || routedTo(live, event, subscriber))
-            );
-          },
-          filters,
-          ...(project === undefined ? {} : { project }),
-          ...(since.length > 0 ? { since } : {}),
-        },
-      );
-      const offered = (request.headers.get("sec-websocket-protocol") ?? "")
-        .split(",")
-        .map((each) => each.trim());
-      return {
-        kind: "session",
-        session,
-        ...(offered.includes(WS_PROTOCOL) ? { protocol: WS_PROTOCOL } : {}),
-      };
-    } catch (error) {
-      return { kind: "refused", response: errorResponse(error) };
-    }
-  }
-
   async function sse(request: Request): Promise<Response> {
     const opening = await openStream(request);
     if (opening.kind === "refused") {
@@ -345,6 +309,19 @@ export async function createGateway(deps: GatewayDeps): Promise<Gateway> {
     );
   }
 
+  /** Whether a request posts receipts to a stream this listener serves. */
+  function isReceipts(request: Request, path: string, internal: boolean): boolean {
+    return (
+      request.method === "POST" &&
+      path.endsWith(RECEIPTS_SUFFIX) &&
+      isStream(
+        new Request(request.url, { method: "GET" }),
+        path.slice(0, -RECEIPTS_SUFFIX.length),
+        internal,
+      )
+    );
+  }
+
   async function publicRoute(request: Request): Promise<Response> {
     const path = pathOf(new URL(request.url));
     if (request.method === "GET" && path === "/health") {
@@ -352,6 +329,11 @@ export async function createGateway(deps: GatewayDeps): Promise<Gateway> {
     }
     if (isStream(request, path, false)) {
       return sse(request);
+    }
+    if (isReceipts(request, path, false)) {
+      return principalOf(request)
+        .then((principal) => delivery.receipts(request, principal))
+        .catch(errorResponse);
     }
     if (request.method === "POST") {
       const response = await ingest.handle(request, path).catch(errorResponse);
@@ -368,6 +350,11 @@ export async function createGateway(deps: GatewayDeps): Promise<Gateway> {
     if (isStream(request, path, true)) {
       return sse(request);
     }
+    if (isReceipts(request, path, true)) {
+      return principalOf(request)
+        .then((principal) => delivery.receipts(request, principal))
+        .catch(errorResponse);
+    }
     if (path.startsWith(`${API_PREFIX}/`)) {
       return api(request, url, path.slice(API_PREFIX.length)).catch(errorResponse);
     }
@@ -382,12 +369,16 @@ export async function createGateway(deps: GatewayDeps): Promise<Gateway> {
     return publicRoute(request);
   }
 
-  let timer: ReturnType<typeof setInterval> | undefined;
+  let pruning: ReturnType<typeof setInterval> | undefined;
 
-  async function prune(): Promise<void> {
+  async function prune(): Promise<number> {
+    let dropped = 0;
     for (const tenant of state.tenants.values()) {
-      await deps.store.prune(tenant.name, runtime.now() - tenant.limits.retentionDays * DAY_MS);
+      const before = runtime.now() - tenant.limits.retentionDays * DAY_MS;
+      await driver.expire(tenant.name, before);
+      dropped += await deps.store.prune(tenant.name, before, await driver.inUse(tenant.name));
     }
+    return dropped;
   }
 
   return {
@@ -409,15 +400,18 @@ export async function createGateway(deps: GatewayDeps): Promise<Gateway> {
         await startSource(ref);
       }
       await prune();
-      timer = setInterval(() => {
+      pruning = setInterval(() => {
         prune().catch((error: unknown) => {
           log(`pruning failed: ${messageOf(error)}`);
         });
       }, PRUNE_MS);
     },
     reload,
+    tick: () => driver.tick(),
+    prune,
     close: () => {
-      clearInterval(timer);
+      clearInterval(pruning);
+      delivery.close();
       return Promise.resolve();
     },
   };

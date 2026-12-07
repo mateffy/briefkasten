@@ -14,7 +14,13 @@ const preset = definePreset({
   setup: ["Paste the hook URL"],
   secret: { origin: "provider", format: "token", label: "Signing secret" },
   inputs: {
-    account: { label: "Account", kind: "text", required: true, maxLength: 20, pattern: "[a-z_0-9]+" },
+    account: {
+      label: "Account",
+      kind: "text",
+      required: true,
+      maxLength: 20,
+      pattern: "[a-z_0-9]+",
+    },
     token: { label: "Token", kind: "secret", required: true, minLength: 16, advanced: true },
     region: {
       label: "Region",
@@ -30,7 +36,10 @@ const preset = definePreset({
     tls: { label: "TLS", kind: "boolean", required: true, when: { key: "region", equals: "eu" } },
     plain: { label: "Plain number", kind: "number", required: false },
   },
-  spec: { verify: { scheme: "hmac", signature: { from: { header: "x-sig" } } }, event: { template: "{json:type}" } },
+  spec: {
+    verify: { scheme: "hmac", signature: { from: { header: "x-sig" } } },
+    event: { template: "{json:type}" },
+  },
   events: eventTable(["order.created"]),
   fixtures: [
     {
@@ -56,8 +65,23 @@ describe("an adapter's view", () => {
         verification: "An HMAC-SHA256 of the body in x-sig.",
         secret: "provider",
         options: [
-          { key: "account", label: "Account", kind: "text", required: true, advanced: false, maxLength: 20, pattern: "[a-z_0-9]+" },
-          { key: "token", label: "Token", kind: "secret", required: true, minLength: 16, advanced: true },
+          {
+            key: "account",
+            label: "Account",
+            kind: "text",
+            required: true,
+            advanced: false,
+            maxLength: 20,
+            pattern: "[a-z_0-9]+",
+          },
+          {
+            key: "token",
+            label: "Token",
+            kind: "secret",
+            required: true,
+            minLength: 16,
+            advanced: true,
+          },
           {
             key: "region",
             label: "Region",
@@ -70,14 +94,31 @@ describe("an adapter's view", () => {
               { value: "us", label: "United States" },
             ],
           },
-          { key: "port", label: "Port", kind: "number", required: false, advanced: false, min: 1, max: 65_535 },
-          { key: "tls", label: "TLS", kind: "boolean", required: true, advanced: false, when: { key: "region", equals: "eu" } },
+          {
+            key: "port",
+            label: "Port",
+            kind: "number",
+            required: false,
+            advanced: false,
+            min: 1,
+            max: 65_535,
+          },
+          {
+            key: "tls",
+            label: "TLS",
+            kind: "boolean",
+            required: true,
+            advanced: false,
+            when: { key: "region", equals: "eu" },
+          },
           { key: "plain", label: "Plain number", kind: "number", required: false, advanced: false },
         ],
         setup: ["Paste the hook URL"],
       },
       events: ["order.created"],
-      samples: [{ event: "order.created", title: "An order", emits: "order.created", target: "acct:1" }],
+      samples: [
+        { event: "order.created", title: "An order", emits: "order.created", target: "acct:1" },
+      ],
       custom: false,
     });
     const custom = adapterView(presetAdapter({ ...preset, custom: true }));
@@ -87,14 +128,20 @@ describe("an adapter's view", () => {
       { account: "acct_1", token: "t".repeat(16), port: 8080, tls: true },
       { tenant: "t", project: "p", source: "acme", secrets: ["s"] },
     );
-    expect(instance.handleWebhook).toBeTypeOf("function");
+    expect(typeof instance.handleWebhook).toBe("function");
     const schema = presetAdapter(preset).optionsSchema;
     expect(schema.safeParse({ account: "acct_1", token: "t".repeat(16) }).success).toBe(true);
     expect(schema.safeParse({ account: "Bad!", token: "t".repeat(16) }).success).toBe(false);
     expect(schema.safeParse({ account: "acct_1", token: "short" }).success).toBe(false);
-    expect(schema.safeParse({ account: "acct_1", token: "t".repeat(16), region: "mars" }).success).toBe(false);
-    expect(schema.safeParse({ account: "acct_1", token: "t".repeat(16), port: 0 }).success).toBe(false);
-    expect(schema.safeParse({ account: "acct_1", token: "t".repeat(16), tls: "yes" }).success).toBe(false);
+    expect(
+      schema.safeParse({ account: "acct_1", token: "t".repeat(16), region: "mars" }).success,
+    ).toBe(false);
+    expect(schema.safeParse({ account: "acct_1", token: "t".repeat(16), port: 0 }).success).toBe(
+      false,
+    );
+    expect(schema.safeParse({ account: "acct_1", token: "t".repeat(16), tls: "yes" }).success).toBe(
+      false,
+    );
   });
 
   it("of another adapter says what it can of itself", () => {
@@ -103,7 +150,9 @@ describe("an adapter's view", () => {
       optionsSchema: z.custom<unknown>(() => true),
       events: { ping: z.object({}) },
       samples: [{ event: "ping", title: "A ping", delivery: () => ({ headers: {}, body: "{}" }) }],
-      create: () => ({ handleWebhook: () => Promise.resolve({ response: new Response(), events: [] }) }),
+      create: () => ({
+        handleWebhook: () => Promise.resolve({ response: new Response(), events: [] }),
+      }),
     };
     expect(adapterView(plain)).toEqual({
       id: "plain",

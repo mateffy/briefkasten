@@ -14,6 +14,7 @@ import { directoryClient, type DirectoryClient } from "./directory";
 import { analyticsMeter } from "./meter";
 import type { Env, HibernatingSocket, ObjectState, SocketFactory } from "./runtime";
 import { settingsOfEnv } from "./settings";
+import { Alarms } from "./alarms";
 import { Sockets } from "./sockets";
 import { hasTables, objectSqlDriver } from "./sql";
 
@@ -31,8 +32,6 @@ import { hasTables, objectSqlDriver } from "./sql";
 export const OBJECT_HEADER = "briefkasten-object";
 /** The object that serves requests naming no tenant: a valid tenant name never starts with `_`. */
 export const INSTANCE = "_instance";
-const PRUNE_MS = 60 * 60 * 1000;
-const DAY_MS = 86_400_000;
 const HTTP_NOT_FOUND = 404;
 const TENANTS_PATH = `${API_PREFIX}/tenants`;
 
@@ -87,7 +86,7 @@ interface Opened {
 
 export class TenantHost {
   private opened: Opened | undefined;
-  private alarmSet = false;
+  private readonly alarms: Alarms;
   private readonly store: SqlStores;
   private readonly directory: DirectoryClient;
   private readonly now: () => number;
@@ -98,6 +97,7 @@ export class TenantHost {
     this.now = deps.now ?? Date.now;
     this.log = deps.log ?? ((message): void => console.warn(message));
     this.store = lazyStores(deps.state, this.now);
+    this.alarms = new Alarms(deps.state.storage, this.now);
     deps.state.setWebSocketAutoResponse(deps.factory.autoResponse(WS_PING, WS_PONG));
   }
 
@@ -120,7 +120,7 @@ export class TenantHost {
     const response = await opened.gateway.fetch(request);
     const path = pathOf(request);
     if (response.ok && request.method === "POST" && !path.startsWith(API_PREFIX)) {
-      await this.scheduleAlarm();
+      await this.alarms.pruneLater();
     }
     if (response.ok && request.method !== "GET" && path.startsWith(TENANTS_PATH)) {
       await this.changed(opened, request.headers.get(OBJECT_HEADER) ?? "");
@@ -133,22 +133,30 @@ export class TenantHost {
     this.opened?.sockets.closed(socket);
   }
 
-  /** Drops the events older than the tenant's retention, and comes back in an hour. */
+  /** A message from a subscriber's socket: its receipts and extends go to the dispatcher. */
+  async message(socket: HibernatingSocket, message: string | ArrayBuffer): Promise<void> {
+    if (typeof message === "string") {
+      await this.opened?.sockets.message(socket, message);
+    }
+  }
+
+  /** The one alarm: the dispatcher's deadlines, and the hourly prune past the retention. */
   async alarm(): Promise<void> {
-    this.alarmSet = false;
     const tenant =
       this.opened === undefined ? undefined : (await this.opened.config.load()).tenants[0];
-    if (tenant === undefined) {
+    if (this.opened === undefined || tenant === undefined) {
       return;
     }
-    const dropped = await this.store.events.prune(
-      tenant.name,
-      this.now() - tenant.limits.retentionDays * DAY_MS,
-    );
-    if (dropped > 0) {
-      this.log(`${tenant.name}: dropped ${dropped} event(s) past retention`);
-    }
-    await this.scheduleAlarm();
+    const { gateway } = this.opened;
+    await this.alarms.fired({
+      tick: () => gateway.tick(),
+      prune: async () => {
+        const dropped = await gateway.prune();
+        if (dropped > 0) {
+          this.log(`${tenant.name}: dropped ${dropped} event(s) past retention`);
+        }
+      },
+    });
   }
 
   private async open(): Promise<Opened> {
@@ -156,13 +164,17 @@ export class TenantHost {
       return this.opened;
     }
     const { env, state, factory } = this.deps;
-    const { events, kv } = this.store;
+    const { events, kv, delivery } = this.store;
     const settings = await settingsOfEnv(env);
     const config = pushedConfigSource({ settings: () => Promise.resolve(settings), kv });
     const gateway = await createGateway({
       config,
       store: analyticsMeter(events, env.USAGE),
       kv,
+      delivery,
+      wake: (at) => {
+        void this.alarms.wakeAt(at);
+      },
       // A Worker cannot install a package at run time: its adapters are the built-in ones.
       adapters: adapterRegistry(),
       log: this.log,
@@ -180,17 +192,6 @@ export class TenantHost {
     });
     this.opened = { gateway, config, sockets };
     return this.opened;
-  }
-
-  private async scheduleAlarm(): Promise<void> {
-    if (this.alarmSet) {
-      return;
-    }
-    const { storage } = this.deps.state;
-    if ((await storage.getAlarm()) === null) {
-      await storage.setAlarm(this.now() + PRUNE_MS);
-    }
-    this.alarmSet = true;
   }
 
   /**
@@ -231,6 +232,9 @@ function lazyStores(state: ObjectState, now: () => number): SqlStores {
     },
     get kv(): SqlStores["kv"] {
       return stores().kv;
+    },
+    get delivery(): SqlStores["delivery"] {
+      return stores().delivery;
     },
   };
 }

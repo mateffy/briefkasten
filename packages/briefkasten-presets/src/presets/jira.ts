@@ -11,8 +11,7 @@ export const jira = presetAdapter(
     id: "jira",
     name: "Jira Cloud",
     category: "project",
-    description:
-      "Issue and comment changes from Jira Cloud.",
+    description: "Issue and comment changes from Jira Cloud.",
     verification:
       "Jira signs each delivery with HMAC-SHA256 of the body (`X-Hub-Signature: sha256=…`), keyed with the source's secret.",
     docs: "https://developer.atlassian.com/cloud/jira/platform/webhooks/",
@@ -25,14 +24,23 @@ export const jira = presetAdapter(
     spec: {
       verify: {
         scheme: "hmac",
-        signature: { from: { header: "x-hub-signature" }, format: { kind: "plain", prefix: "sha256=" } },
+        signature: {
+          from: { header: "x-hub-signature" },
+          format: { kind: "plain", prefix: "sha256=" },
+        },
       },
       event: { template: "{json:webhookEvent}" },
       target: { template: "{json:issue.key|project.key}" },
       dedupe: { id: "{header:x-atlassian-webhook-identifier}" },
       respond: { accepted: { status: 200 } },
     },
-    events: eventTable(["jira:issue_created", "jira:issue_updated", "jira:issue_deleted", "comment_created", "comment_updated"]),
+    events: eventTable([
+      "jira:issue_created",
+      "jira:issue_updated",
+      "jira:issue_deleted",
+      "comment_created",
+      "comment_updated",
+    ]),
     targetDescription: "a Jira issue key, e.g. ACME-12",
     fixtures: [
       {

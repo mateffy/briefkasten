@@ -1,5 +1,14 @@
 # @briefkasten/cloudflare
 
+[![npm](https://img.shields.io/npm/v/@briefkasten/cloudflare?style=flat-square&labelColor=000000&color=ffcc00)](https://www.npmjs.com/package/@briefkasten/cloudflare)
+[![License: MIT](https://img.shields.io/badge/license-MIT-8ff0a4?style=flat-square&labelColor=000000)](LICENSE)
+
+**The briefkasten gateway on Cloudflare Workers, with a Durable Object for each tenant.**
+
+[briefkasten on GitHub](https://github.com/mateffy/briefkasten#readme) ·
+[Self-hosting docs](https://briefkasten.fabrik.computer/docs/self-hosting) ·
+[All packages](https://github.com/mateffy/briefkasten#packages)
+
 The [briefkasten](https://www.npmjs.com/package/briefkasten) gateway on Cloudflare Workers, in
 `multi` mode: the Worker is the front door, each tenant has its own Durable Object (its events,
 config, meter and subscribers' hibernating WebSockets), and a directory object knows which token
@@ -49,6 +58,18 @@ Set the admin token as a secret (`wrangler secret put ADMIN_TOKEN`) and the cont
 public key as `CONFIG_VERIFY_KEY`. A `HOOK_LIMITER` rate limit binding and a `USAGE` Analytics
 Engine dataset are optional. The `Env` type lists every binding.
 
-Docs: <https://briefkasten.fabrik.computer/docs/self-hosting>
+```bash
+npx wrangler secret put ADMIN_TOKEN
+npx wrangler secret put CONFIG_VERIFY_KEY
+npx wrangler deploy
+```
 
-MIT licensed.
+In `multi` mode a tenant's config comes from a control plane: it is pushed to
+`PUT /api/v1/tenants/<tenant>/config` with the admin token, signed with Ed25519, and the gateway
+verifies it with `CONFIG_VERIFY_KEY`. The management API's writes to projects, sources, routes and
+tokens are refused, because the control plane owns them. For one owner without a control plane,
+the Node gateway (`briefkasten server`, from `@briefkasten/cli`) is simpler.
+
+## License
+
+MIT

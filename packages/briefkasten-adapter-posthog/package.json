@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/adapter-posthog",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "PostHog adapter for briefkasten: Standard Webhooks-signed error tracking alerts as typed error events",
   "keywords": [
     "adapter",
@@ -44,13 +44,15 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "briefkasten": "workspace:*",
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@briefkasten/testing": "workspace:*",
     "@types/node": "^22.0.0",
     "tsdown": "^0.22.3",
     "typescript": "^5.8.0",

@@ -18,7 +18,15 @@ function context(
   signal = new AbortController().signal,
 ): HandlerContext & { readonly lines: string[] } {
   const lines: string[] = [];
-  return { lines, log: (line) => lines.push(line), signal, actions: {} };
+  return {
+    lines,
+    log: (line) => lines.push(line),
+    signal,
+    actions: {},
+    delivery: null,
+    ack: () => undefined,
+    nack: () => undefined,
+  };
 }
 
 describe("Handlers", () => {

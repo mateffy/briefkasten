@@ -31,6 +31,8 @@ import { createHandlers } from "./management";
 import type { Handlers } from "./management-scope";
 import { memoryStores } from "./memory";
 import { Instances, stateOf } from "./state";
+import { createDispatcher } from "./delivery/dispatcher";
+import { deliveryDriver } from "./delivery/driver";
 import { Fanout } from "./stream";
 
 /** The handlers on their own, for what the gateway never lets through to them. */
@@ -38,11 +40,22 @@ async function handlers(): Promise<Handlers> {
   const settings = await settingsFor({ mode: "personal", auth: { device: true } });
   const config = memoryConfig(settings, [tenant("default")]);
   const state = stateOf(await config.load());
-  const { events, kv } = memoryStores();
+  const { events, kv, delivery: deliveryStore } = memoryStores();
   const runtime = { now: () => NOW, random: (size: number) => new Uint8Array(size) };
   const instances = new Instances(adapterRegistry([]), Date.now);
   const fanout = new Fanout();
   const budget = new Budget(events, runtime.now);
+  const driver = deliveryDriver({
+    dispatcher: createDispatcher({
+      store: deliveryStore,
+      events,
+      runtime,
+      tenant: (name) => state.tenants.get(name),
+    }),
+    events,
+    wakeAt: () => undefined,
+    log: () => undefined,
+  });
   return createHandlers({
     state: () => state,
     config,
@@ -50,13 +63,16 @@ async function handlers(): Promise<Handlers> {
     instances,
     adapters: adapterRegistry([]),
     store: events,
+    delivery: deliveryStore,
     fanout,
+    driver,
     ingest: new Ingest({
       state: () => state,
       instances,
       store: events,
       kv,
       fanout,
+      driver,
       limiter: new RateLimiter(runtime.now),
       budget,
       runtime,
@@ -131,7 +147,7 @@ async function keyPair(): Promise<{
 
 function desired(version: number, more: Partial<DesiredConfig> = {}): DesiredConfig {
   return {
-    schema: 2,
+    schema: 3,
     tenant: "t_new",
     version,
     issuedAt: "2026-12-03T09:00:00.000Z",
@@ -752,6 +768,7 @@ describe("tokens", () => {
     expect(subscriber).toEqual({
       id: "laptop",
       kind: "subscriber",
+      delivery: { mode: "all", receipts: null },
       name: "laptop",
       project: "web",
       filters: ["web:**"],
@@ -869,6 +886,9 @@ describe("events", () => {
     });
     const id = verified.events[0]?.id ?? "";
     await self.store.recordDelivery("default", id, {
+      id: null,
+      instance: null,
+      durationMs: null,
       subscriber: "watcher",
       attempt: 1,
       at: "2026-12-03T10:00:01.000Z",
@@ -878,16 +898,19 @@ describe("events", () => {
       redelivery: false,
     });
     await self.store.recordDelivery("default", id, {
+      id: "dl_1",
+      instance: "a",
+      durationMs: 3,
       subscriber: "other",
       attempt: 1,
       at: "2026-12-03T10:00:01.000Z",
       status: "failed",
       latencyMs: null,
-      error: "gone",
+      error: { message: "gone" },
       redelivery: false,
     });
     expect(await self.gateway.call("events.get", { id }, LIMITED)).toMatchObject({
-      deliveries: { delivered: 1, failed: 1, pending: 0 },
+      deliveries: { delivered: 1, done: 0, failed: 1, pending: 0, dead: 0 },
       latencyMs: 12,
       headers: { "x-signature": "s3cret" },
       deliveryLog: [{ subscriber: "watcher" }, { subscriber: "other" }],
@@ -897,8 +920,10 @@ describe("events", () => {
         .deliveries,
     ).toEqual({
       delivered: 0,
+      done: 0,
       failed: 0,
       pending: 1,
+      dead: 0,
     });
     await expect(self.gateway.call("events.get", { id: "none" }, MANAGER)).rejects.toThrow(
       "no event none",
@@ -1036,6 +1061,7 @@ describe("usage", () => {
       project: "p",
       source: "s",
       event: "e",
+      subscriber: "",
       counts: { events: 2 },
     });
     await hosted.store.meter({
@@ -1044,6 +1070,7 @@ describe("usage", () => {
       project: "p",
       source: "s",
       event: "e",
+      subscriber: "",
       counts: { events: 3 },
     });
     const all = await hosted.gateway.call("tenants.usage", { by: ["day"] }, ADMIN);

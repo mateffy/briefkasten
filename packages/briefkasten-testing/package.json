@@ -1,0 +1,32 @@
+{
+  "name": "@briefkasten/testing",
+  "version": "0.3.0",
+  "private": true,
+  "description": "The coverage every briefkasten package is held to, and the meta test that checks it",
+  "license": "MIT",
+  "author": "Lukas Mateffy",
+  "type": "module",
+  "exports": {
+    "./coverage": {
+      "types": "./src/coverage.ts",
+      "default": "./src/coverage.ts"
+    },
+    "./meta": {
+      "types": "./src/meta.ts",
+      "default": "./src/meta.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0",
+    "vitest": "^4.0.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

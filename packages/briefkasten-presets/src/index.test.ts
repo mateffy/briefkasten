@@ -4,7 +4,14 @@ import { ADAPTERS, PRESETS, adapterRegistry, stripe } from "./index";
 describe("the built-in adapters", () => {
   it("are the six with packages of their own and every preset here, each id once", () => {
     const ids = ADAPTERS.map((adapter) => adapter.id);
-    expect(ids.slice(0, 6)).toEqual(["generic", "github", "linear", "nightwatch", "posthog", "sentry"]);
+    expect(ids.slice(0, 6)).toEqual([
+      "generic",
+      "github",
+      "linear",
+      "nightwatch",
+      "posthog",
+      "sentry",
+    ]);
     expect(ids).toHaveLength(6 + PRESETS.length);
     expect(new Set(ids).size).toBe(ids.length);
     for (const adapter of ADAPTERS) {

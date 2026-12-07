@@ -204,7 +204,9 @@ function storedKeys(shape: TenantShape<SecretValue, TokenDocument>): Set<string>
 }
 
 /** The secret a mutation brings, and when it was made. */
-function broughtSecret(mutation: Mutation): { readonly value: string; readonly at: number } | undefined {
+function broughtSecret(
+  mutation: Mutation,
+): { readonly value: string; readonly at: number } | undefined {
   if (mutation.kind === "source.create") {
     return { value: mutation.secret, at: mutation.at };
   }
@@ -245,7 +247,10 @@ export function documentConfigSource(options: DocumentSourceOptions): DocumentCo
     }
     const { document } = await store.read();
     const brought = broughtSecret(mutation);
-    if (brought !== undefined && (mutation.kind === "source.create" || mutation.kind === "source.update")) {
+    if (
+      brought !== undefined &&
+      (mutation.kind === "source.create" || mutation.kind === "source.update")
+    ) {
       await secrets.put(secretKey(mutation.project, mutation.source, brought.at), brought.value);
     }
     const before = shapeOf(document);
@@ -253,7 +258,11 @@ export function documentConfigSource(options: DocumentSourceOptions): DocumentCo
       secret: (_value, project, source, at): SecretValue => ({
         $secret: secretKey(project, source, at),
       }),
-      token: (token): TokenDocument => ({ ...token }),
+      token: ({ delivery, ...token }): TokenDocument => ({
+        ...token,
+        ...(delivery === null ? {} : { delivery }),
+      }),
+      delivery: (token, delivery): TokenDocument => ({ ...token, delivery }),
     });
     await store.write(withShape(document, shape));
     // A secret no source keeps any more (its source deleted, or rotated out for good) goes.

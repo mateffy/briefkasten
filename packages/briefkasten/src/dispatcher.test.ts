@@ -67,6 +67,22 @@ describe("Dispatcher", () => {
     expect(seen).toEqual(["push"]);
   });
 
+  it("reads a short pattern as source:event, as the stream's filter and listeners do", async () => {
+    const { dispatcher } = makeDispatcher();
+    const seen: string[] = [];
+    dispatcher.add(["gh:push"], undefined, "gh pushes", (context) => {
+      seen.push(`gh:push ${context.event.id}`);
+    });
+    dispatcher.add(["app:**"], undefined, "source app", (context) => {
+      seen.push(`app:** ${context.event.id}`);
+    });
+    await dispatcher.dispatch(event({ id: "push" }));
+    await dispatcher.dispatch(event({ id: "issue", event: "issues" }));
+    // `app:**` names the source `app`, not the project `app` the events belong to.
+    await dispatcher.dispatch(event({ id: "from-app", source: "app" }));
+    expect(seen).toEqual(["gh:push push", "app:** from-app"]);
+  });
+
   it("filters by event name when one is given", async () => {
     const { dispatcher } = makeDispatcher();
     const seen: string[] = [];
@@ -106,5 +122,19 @@ describe("Dispatcher", () => {
     const { dispatcher } = makeDispatcher();
     dispatcher.add(["other:**"], undefined, "x", () => undefined);
     await expect(dispatcher.dispatch(event())).resolves.toEqual([]);
+  });
+
+  it("hands its handlers the signal it is given, and one that never aborts without", async () => {
+    const signals: AbortSignal[] = [];
+    const dispatcher = new Dispatcher((name, received, signal) => {
+      signals.push(signal);
+      return fakeContext(name, received);
+    });
+    dispatcher.add(["*:github:**"], undefined, "all", () => undefined);
+    const controller = new AbortController();
+    controller.abort();
+    await dispatcher.dispatch(event(), controller.signal);
+    await dispatcher.dispatch(event());
+    expect(signals.map((each) => each.aborted)).toEqual([true, false]);
   });
 });

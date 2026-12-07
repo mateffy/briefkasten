@@ -7,7 +7,8 @@ describe("the shared schemes", () => {
       signed: "{header:svix-id}.{header:svix-timestamp}.{body}",
     });
     expect(standardWebhooksVerify("either")).toMatchObject({
-      signed: "{header:webhook-id|header:svix-id}.{header:webhook-timestamp|header:svix-timestamp}.{body}",
+      signed:
+        "{header:webhook-id|header:svix-id}.{header:webhook-timestamp|header:svix-timestamp}.{body}",
     });
     expect(standardWebhooksId("webhook")).toBe("{header:webhook-id}");
     expect(standardWebhooksId("either")).toBe("{header:webhook-id|header:svix-id}");

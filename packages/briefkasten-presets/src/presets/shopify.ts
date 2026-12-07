@@ -11,8 +11,7 @@ export const shopify = presetAdapter(
     id: "shopify",
     name: "Shopify",
     category: "payments",
-    description:
-      "Orders, products and app events from a Shopify store.",
+    description: "Orders, products and app events from a Shopify store.",
     verification:
       "Shopify signs each delivery with HMAC-SHA256 of the body, base64 (`X-Shopify-Hmac-SHA256`), keyed with the app's client secret.",
     docs: "https://shopify.dev/docs/apps/build/webhooks/subscribe/https",
@@ -33,7 +32,13 @@ export const shopify = presetAdapter(
       dedupe: { id: "{header:x-shopify-webhook-id}" },
       respond: { accepted: { status: 200 } },
     },
-    events: eventTable(["orders/create", "orders/paid", "orders/cancelled", "products/update", "app/uninstalled"]),
+    events: eventTable([
+      "orders/create",
+      "orders/paid",
+      "orders/cancelled",
+      "products/update",
+      "app/uninstalled",
+    ]),
     targetDescription: "a shop's domain, e.g. acme.myshopify.com",
     fixtures: [
       {
@@ -44,7 +49,12 @@ export const shopify = presetAdapter(
           "x-shopify-shop-domain": "acme.myshopify.com",
           "x-shopify-webhook-id": "b54557e4-bdd9-4b37-8a5f-bf7d70bcd043",
         },
-        payload: { id: 4_200_000_001, email: "ada@example.com", total_price: "42.00", currency: "EUR" },
+        payload: {
+          id: 4_200_000_001,
+          email: "ada@example.com",
+          total_price: "42.00",
+          currency: "EUR",
+        },
         expect: {
           event: "orders/create",
           target: "acme.myshopify.com",

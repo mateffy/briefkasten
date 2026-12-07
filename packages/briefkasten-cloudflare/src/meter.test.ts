@@ -8,6 +8,7 @@ const entry = {
   project: "acme-shop",
   source: "github",
   event: "pull_request",
+  subscriber: "",
   counts: { events: 1, bytes: 120 },
 };
 
@@ -25,8 +26,8 @@ describe("analyticsMeter", () => {
     expect(points).toEqual([
       {
         indexes: ["acme"],
-        blobs: ["acme-shop", "github", "pull_request"],
-        doubles: [1, 0, 0, 0, 0, 120],
+        blobs: ["acme-shop", "github", "pull_request", ""],
+        doubles: [1, 0, 0, 0, 0, 120, 0, 0, 0],
       },
     ]);
     const rows = await events.usage("acme", {

@@ -6,7 +6,8 @@ import {
   type StreamTransport,
 } from "briefkasten";
 import type { CommandDef } from "citty";
-import { EVENTS, marks } from "./catalog";
+import { EVENTS } from "./catalog";
+import { marks } from "./catalog-delivery";
 import { withConnection, type Connection } from "./connect";
 import type { Deps } from "./deps";
 import { opArgs, runOp, targetFlags, text, cliCommand } from "./ops";
@@ -34,8 +35,16 @@ export function transportOf(value: string | undefined): StreamTransport | undefi
 }
 
 /** A streamed event as one line. */
-export function eventLine(event: BriefkastenEvent): string {
-  return `${event.at} ${event.project}:${event.adapter}:${event.source}:${event.target} ${event.event}${event.test === true ? " (test)" : ""}`;
+/**
+ * One event as a line: when, its address, its name, and its marks (test, held, unverified, its
+ * outcomes, as far as the event says them). The one format of `events --follow` and `listen`.
+ */
+export function eventLine(
+  event: Pick<BriefkastenEvent, "at" | "project" | "adapter" | "source" | "event"> & {
+    readonly target: string | null;
+  } & Parameters<typeof marks>[0],
+): string {
+  return `${event.at} ${event.project}:${event.adapter}:${event.source}:${event.target ?? "-"} ${event.event}${marks(event)}`;
 }
 
 export interface FollowOptions {
@@ -76,7 +85,7 @@ async function followRemote(
       deps.io.err(`(events after ${since} were missed: the gateway no longer had them)`);
     },
   });
-  for await (const event of client.listen(...(filter === undefined ? [] : [filter]))) {
+  for await (const { event } of client.listen(...(filter === undefined ? [] : [filter]))) {
     deps.io.out(options.json ? JSON.stringify(event) : eventLine(event));
   }
 }
@@ -103,8 +112,7 @@ async function followLocal(
     });
     for (const event of page.events.toReversed()) {
       since = event.id;
-      const line = `${event.at} ${event.project}:${event.adapter}:${event.source}:${event.target ?? "-"} ${event.event}${marks(event)}`;
-      deps.io.out(options.json ? JSON.stringify(event) : line);
+      deps.io.out(options.json ? JSON.stringify(event) : eventLine(event));
     }
   }
 }

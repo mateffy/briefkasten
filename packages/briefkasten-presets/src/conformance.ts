@@ -5,6 +5,7 @@ import {
   type AdapterInstance,
   type Fixture,
   type PresetAdapter,
+  type SampleDelivery,
   type SecretFormat,
 } from "briefkasten";
 import { expect, it } from "vitest";
@@ -38,13 +39,28 @@ function instanceOf(
   now: number,
   inputs: Readonly<Record<string, string>>,
 ): AdapterInstance {
-  return adapter.create(inputs, { tenant: "t", project: "p", source: adapter.id, secrets, now: () => now });
+  return adapter.create(inputs, {
+    tenant: "t",
+    project: "p",
+    source: adapter.id,
+    secrets,
+    now: () => now,
+  });
+}
+
+/** Whether a status is a success. */
+function ok(status: number): boolean {
+  return status >= 200 && status < 300;
 }
 
 async function post(
   instance: AdapterInstance,
   delivery: { readonly headers: Readonly<Record<string, string>>; readonly body: string },
-): Promise<{ readonly status: number; readonly events: readonly unknown[]; readonly text: string }> {
+): Promise<{
+  readonly status: number;
+  readonly events: readonly unknown[];
+  readonly text: string;
+}> {
   const result = await instance.handleWebhook(
     new Request("https://hooks.example/hooks/p/source", {
       method: "POST",
@@ -53,10 +69,17 @@ async function post(
     }),
     { rest: "" },
   );
-  return { status: result.response.status, events: result.events, text: await result.response.text() };
+  return {
+    status: result.response.status,
+    events: result.events,
+    text: await result.response.text(),
+  };
 }
 
-export function conformance(adapter: PresetAdapter, inputs: Readonly<Record<string, string>> = {}): void {
+export function conformance(
+  adapter: PresetAdapter,
+  inputs: Readonly<Record<string, string>> = {},
+): void {
   const { preset } = adapter;
   const secret = testSecret(preset.secret.format);
   const other = testSecret(preset.secret.format, "z");
@@ -66,15 +89,16 @@ export function conformance(adapter: PresetAdapter, inputs: Readonly<Record<stri
   const timestamped = "timestamp" in verify && verify.timestamp !== undefined;
   const firsts = preset.fixtures.slice(0, 1);
   const vectors = preset.vectors ?? [];
-  const ok = (status: number): boolean => status >= 200 && status < 300;
-
-  const signed = (fixture: Fixture, key: string, now = NOW) =>
+  const signed = (fixture: Fixture, key: string, now = NOW): Promise<SampleDelivery> =>
     sign(fixture.payload, { secret: key, now, id: "dlv_test" }, fixture.headers);
 
   it("accepts each fixture as the event, target and delivery id it names", async () => {
     expect(preset.fixtures.length).toBeGreaterThan(0);
     for (const fixture of preset.fixtures) {
-      const result = await post(instanceOf(adapter, [secret], NOW, inputs), await signed(fixture, secret));
+      const result = await post(
+        instanceOf(adapter, [secret], NOW, inputs),
+        await signed(fixture, secret),
+      );
       expect(ok(result.status), `${fixture.event}: ${result.text}`).toBe(true);
       expect(result.events).toEqual([
         expect.objectContaining({
@@ -90,7 +114,10 @@ export function conformance(adapter: PresetAdapter, inputs: Readonly<Record<stri
 
   it("refuses a delivery signed with another secret, or changed after signing", async () => {
     for (const fixture of preset.fixtures) {
-      const forged = await post(instanceOf(adapter, [secret], NOW, inputs), await signed(fixture, other));
+      const forged = await post(
+        instanceOf(adapter, [secret], NOW, inputs),
+        await signed(fixture, other),
+      );
       expect(forged.status, fixture.event).toBeGreaterThanOrEqual(400);
       expect(forged.events).toEqual([]);
       if (shared) {
@@ -118,25 +145,28 @@ export function conformance(adapter: PresetAdapter, inputs: Readonly<Record<stri
   it("keeps verifying the previous secret inside its grace window, and not after", async () => {
     for (const fixture of firsts) {
       const delivery = await signed(fixture, other);
-      const rotation = (expiresAt: number) =>
-      liveSecrets(
-        [
-          { value: secret, expiresAt: null },
-          { value: other, expiresAt: new Date(expiresAt).toISOString() },
-        ],
-        NOW,
-      );
-      expect(ok((await post(instanceOf(adapter, rotation(NOW + HOUR_MS), NOW, inputs), delivery)).status)).toBe(true);
-      expect((await post(instanceOf(adapter, rotation(NOW - 1), NOW, inputs), delivery)).status).toBeGreaterThanOrEqual(400);
+      const rotation = (expiresAt: number): string[] =>
+        liveSecrets(
+          [
+            { value: secret, expiresAt: null },
+            { value: other, expiresAt: new Date(expiresAt).toISOString() },
+          ],
+          NOW,
+        );
+      expect(
+        ok(
+          (await post(instanceOf(adapter, rotation(NOW + HOUR_MS), NOW, inputs), delivery)).status,
+        ),
+      ).toBe(true);
+      expect(
+        (await post(instanceOf(adapter, rotation(NOW - 1), NOW, inputs), delivery)).status,
+      ).toBeGreaterThanOrEqual(400);
     }
   });
 
   it.runIf(vectors.length > 0)("agrees with the provider's published test vectors", async () => {
     for (const vector of vectors) {
-      const result = await post(
-        instanceOf(adapter, [vector.secret], vector.now, inputs),
-        vector,
-      );
+      const result = await post(instanceOf(adapter, [vector.secret], vector.now, inputs), vector);
       expect(ok(result.status), vector.title).toBe(vector.valid);
     }
   });

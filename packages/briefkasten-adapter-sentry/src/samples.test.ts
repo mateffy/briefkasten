@@ -94,7 +94,10 @@ describe("sentry samples", () => {
 describe("sentry builders, embedded", () => {
   it("every builder's delivery, sent signed, is verified by an embedded app and runs its handlers", async () => {
     const secret = "sentry_test";
-    const hooks = briefkasten({ sources: { sentry: sentry({ secrets: [secret] }) }, log: () => undefined });
+    const hooks = briefkasten({
+      sources: { sentry: sentry({ secrets: [secret] }) },
+      log: () => undefined,
+    });
     const titles: string[] = [];
     const events: string[] = [];
     hooks.on("sentry:issue.created", (event) => {

@@ -5,6 +5,6 @@ describe("the meter's names", () => {
   it("lists the counters and the usage dimensions", () => {
     expect(COUNTERS).toContain("events");
     expect(COUNTERS).toContain("bytes");
-    expect(USAGE_DIMENSIONS).toEqual(["hour", "day", "project", "source", "event"]);
+    expect(USAGE_DIMENSIONS).toEqual(["hour", "day", "project", "source", "event", "subscriber"]);
   });
 });

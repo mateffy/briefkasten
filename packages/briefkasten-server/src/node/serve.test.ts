@@ -150,4 +150,16 @@ describe("serveNode", () => {
     await plain.close();
     await upgrading.close();
   });
+
+  it("closes the upgraded connections it still holds when it closes", async () => {
+    const holding = await serveNode(() => Promise.resolve(new Response("ok")), {
+      port: 0,
+      upgrade: () => undefined,
+    });
+    const ask = "GET /ws HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n";
+    const answer = raw(holding.port, ask);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await holding.close();
+    expect(await answer).toBe("");
+  });
 });

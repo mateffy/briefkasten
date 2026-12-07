@@ -155,6 +155,34 @@ describe("github adapter", () => {
     expect(result.events).toHaveLength(0);
   });
 
+  it("publishes a ping under its repository, and acks a delivery that names no event", async () => {
+    const binding = github({ secrets: [SECRET], auth: { kind: "token", token: TOKEN } });
+    const ping = await instanceFor(binding).handleWebhook(
+      request(
+        {
+          zen: "Design for failure.",
+          hook_id: 1,
+          repository: { id: 1, full_name: "octo/app", html_url: "u", default_branch: "main" },
+        },
+        { "x-github-event": "ping" },
+      ),
+    );
+    expect(ping.response.status).toBe(202);
+    expect(ping.events.map((each) => [each.event, each.target])).toEqual([
+      ["ping", "octo/app:ping"],
+    ]);
+    const raw = JSON.stringify(pushPayload());
+    const unnamed = await instanceFor(binding).handleWebhook(
+      new Request("http://x/webhooks/github", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-hub-signature-256": sign(SECRET, raw) },
+        body: raw,
+      }),
+    );
+    expect(unnamed.response.status).toBe(200);
+    expect(unnamed.events).toEqual([]);
+  });
+
   it("drops events for repos outside the allowlist", async () => {
     const binding = github({
       secrets: [SECRET],
@@ -602,5 +630,140 @@ describe("actionsFor", () => {
     } finally {
       await stub.close();
     }
+  });
+});
+
+/** A GitHub API that answers every request with one status and body, and keeps what it was sent. */
+async function replyStub(
+  status: number,
+  body: string,
+): Promise<{
+  readonly base: string;
+  readonly sent: { readonly path: string; readonly body: string }[];
+  close(): Promise<void>;
+}> {
+  const sent: { path: string; body: string }[] = [];
+  const server = createServer((message, response) => {
+    const chunks: string[] = [];
+    message.on("data", (chunk: Buffer) => chunks.push(chunk.toString()));
+    message.on("end", () => {
+      sent.push({ path: message.url ?? "", body: chunks.join("") });
+      response.writeHead(status);
+      response.end(body);
+    });
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, () => resolve());
+  });
+  const address = server.address();
+  const port = typeof address === "object" && address !== null ? address.port : 0;
+  return {
+    base: `http://127.0.0.1:${port}/`,
+    sent,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
+}
+
+describe("actionsFor's actions", () => {
+  it("dispatches a workflow on main by default, with its inputs when given", async () => {
+    const stub = await replyStub(204, "");
+    try {
+      const dispatch = actionsFor(() => Promise.resolve(TOKEN), stub.base)["dispatchWorkflow"];
+      await expect(
+        dispatch?.run({ target: "octo/app", args: { workflow_file: "ci.yml" } }),
+      ).resolves.toBeUndefined();
+      await dispatch?.run({
+        target: "octo/app",
+        args: { workflow_file: "ci.yml", ref: "dev", inputs: { level: "2" } },
+      });
+      expect(stub.sent).toEqual([
+        { path: "/repos/octo%2Fapp/actions/workflows/ci.yml/dispatches", body: '{"ref":"main"}' },
+        {
+          path: "/repos/octo%2Fapp/actions/workflows/ci.yml/dispatches",
+          body: '{"ref":"dev","inputs":{"level":"2"}}',
+        },
+      ]);
+    } finally {
+      await stub.close();
+    }
+  });
+
+  it("refuses invalid arguments before it calls GitHub", () => {
+    const actions = actionsFor(() => Promise.resolve(TOKEN));
+    expect(() => actions["dispatchWorkflow"]?.run({ target: "octo/app", args: {} })).toThrow(
+      "invalid dispatchWorkflow args",
+    );
+    expect(() =>
+      actions["createComment"]?.run({ target: "octo/app", args: { number: 1, body: "" } }),
+    ).toThrow("invalid createComment args");
+  });
+
+  it("names GitHub's status and answer when the call fails", async () => {
+    const stub = await replyStub(422, "Unprocessable Entity");
+    try {
+      const comment = actionsFor(() => Promise.resolve(TOKEN), stub.base)["createComment"];
+      await expect(
+        comment?.run({ target: "octo/app", args: { number: 1, body: "hi" } }),
+      ).rejects.toThrow("github action failed (422): Unprocessable Entity");
+    } finally {
+      await stub.close();
+    }
+  });
+});
+
+describe("tokenSourceFor without auth", () => {
+  it("refuses to call GitHub", async () => {
+    await expect(tokenSourceFor(undefined)("octo/app")).rejects.toThrow(
+      "this GitHub source has no auth: set auth to call GitHub",
+    );
+  });
+});
+
+describe("the adapter's start", () => {
+  const hookUrl = "https://bk.example.com/hooks/github";
+
+  it("registers its repositories' webhooks at the source's hook URL, with its newest secret", async () => {
+    const stub = await replyStub(200, "[]");
+    try {
+      const options = githubOptionsSchema.parse({
+        auth: { kind: "token", token: TOKEN },
+        registerWebhooks: true,
+        repos: ["octo/app"],
+        webhookEvents: ["push"],
+        apiUrl: stub.base,
+      });
+      const instance = adapter.create(options, {
+        tenant: "default",
+        project: "default",
+        source: "github",
+        secrets: [SECRET, "older"],
+      });
+      await instance.start?.({ source: "github", hookUrl });
+      expect(stub.sent.map((each) => each.path)).toEqual([
+        "/repos/octo/app/hooks",
+        "/repos/octo/app/hooks",
+      ]);
+      const created: unknown = JSON.parse(stub.sent[1]?.body ?? "{}");
+      expect(created).toMatchObject({
+        events: ["push"],
+        config: { url: hookUrl, secret: SECRET },
+      });
+    } finally {
+      await stub.close();
+    }
+  });
+
+  it("registers nothing without repositories, even once every secret expired", async () => {
+    const options = githubOptionsSchema.parse({
+      auth: { kind: "token", token: TOKEN },
+      registerWebhooks: true,
+    });
+    const instance = adapter.create(options, {
+      tenant: "default",
+      project: "default",
+      source: "github",
+      secrets: [],
+    });
+    await expect(instance.start?.({ source: "github", hookUrl })).resolves.toBeUndefined();
   });
 });

@@ -52,6 +52,7 @@ const TENANT = {
     retentionDays: 3,
     ratePerSourcePerMinute: null,
     overLimit: "refuse",
+    delivery: { modes: ["all", "one"], receipts: true, maxInstances: null, maxInFlight: null },
   },
   version: 2,
   projects: 1,
@@ -68,7 +69,7 @@ const EVENT = {
   verification: { ok: true, method: "github", reason: null },
   held: false,
   test: false,
-  deliveries: { delivered: 1, failed: 0, pending: 0 },
+  deliveries: { delivered: 1, done: 0, failed: 0, pending: 0, dead: 0 },
   latencyMs: 3,
 };
 
@@ -79,6 +80,19 @@ describe("printer", () => {
     expect(lines).toEqual([JSON.stringify({ nope: 1 }, null, 2)]);
   });
 });
+
+const RECEIPTS = {
+  timeoutSeconds: 30,
+  attempts: 5,
+  backoff: { kind: "exponential", initialSeconds: 5, maxSeconds: 600 },
+  errors: true,
+} as const;
+const STICKY = {
+  mode: "one",
+  strategy: { kind: "sticky", key: "{target}" },
+  prefetch: 10,
+  receipts: RECEIPTS,
+} as const;
 
 describe("the human output", () => {
   it("projects", () => {
@@ -138,6 +152,7 @@ describe("the human output", () => {
       name: "ci",
       project: null,
       filters: [],
+      delivery: { mode: "all", receipts: null },
       createdAt: "t",
     };
     const manager = {
@@ -186,25 +201,183 @@ describe("the human output", () => {
         ],
       }),
     ).toEqual([
-      "ci     ci      subscriber  *  -",
-      "m      m       subscriber  p  a,b",
-      "tok_1  deploy  management  *  read,write",
+      "ci     ci      subscriber  *  -           all, no receipts",
+      "m      m       subscriber  p  a,b         all, no receipts",
+      "tok_1  deploy  management  *  read,write  -",
     ]);
     expect(show(spec("token", "rm"), { deleted: true })).toEqual(["token deleted"]);
+    expect(show(spec("token", "update"), { ...token, delivery: STICKY })).toEqual([
+      "ci: one, sticky {target}, prefetch 10, receipts 30s ×5",
+    ]);
+    expect(show(spec("token", "update"), manager)).toEqual(["deploy: -"]);
+  });
+
+  it("an event's deliveries, attempt by attempt, and the last error", () => {
+    const attempt = {
+      id: "dl_1",
+      subscriber: "workers",
+      instance: "a",
+      attempt: 1,
+      at: "t",
+      status: "failed",
+      latencyMs: 2,
+      durationMs: 40,
+      error: { message: "db down", type: "Error", stack: "at x" },
+      redelivery: false,
+    };
+    const detail = {
+      ...EVENT,
+      deliveries: { delivered: 0, done: 1, failed: 1, pending: 0, dead: 0 },
+      headers: {},
+      body: {},
+      deliveryLog: [
+        attempt,
+        {
+          ...attempt,
+          id: "dl_2",
+          instance: null,
+          attempt: 2,
+          status: "done",
+          durationMs: null,
+          error: null,
+        },
+      ],
+    };
+    expect(show(spec("event", "show"), detail)).toEqual([
+      "e1 acme-shop/github push o/r:refs/heads/main ✓1 ✗1",
+      "  at 2026-12-03T10:00:00Z, 10 bytes; 1 done, 1 failed",
+      "  workers  #1  a  failed  40 ms  t  db down",
+      "  workers  #2  -  done    -      t  ",
+      "last error: Error: db down",
+      "at x",
+    ]);
+    expect(
+      show(spec("event", "show"), {
+        ...detail,
+        deliveries: { delivered: 0, done: 0, failed: 0, pending: 0, dead: 1 },
+        deliveryLog: [{ ...attempt, error: { message: "plain" } }],
+      }).slice(1),
+    ).toEqual([
+      "  at 2026-12-03T10:00:00Z, 10 bytes; 1 dead-lettered",
+      "  workers  #1  a  failed  40 ms  t  plain",
+      "last error: plain",
+    ]);
+    expect(
+      show(spec("event", "show"), {
+        ...detail,
+        deliveries: { delivered: 0, done: 0, failed: 0, pending: 0, dead: 0 },
+        deliveryLog: [],
+      })[1],
+    ).toBe("  at 2026-12-03T10:00:00Z, 10 bytes; no deliveries");
+  });
+
+  it("subscribers and dead letters", () => {
+    const instance = {
+      instance: "a",
+      connections: 1,
+      inFlight: 2,
+      connectedAt: "t0",
+      lastReceiptAt: null,
+    };
+    const status = {
+      subscriber: "workers",
+      delivery: STICKY,
+      instances: [instance, { ...instance, instance: "b", lastReceiptAt: "t1" }],
+      backlog: 4,
+      parked: 1,
+      retrying: 2,
+      dead: 3,
+      errorRate: {
+        lastHour: { done: 3, failed: 1, rate: 0.25 },
+        lastDay: { done: 0, failed: 0, rate: null },
+      },
+    };
+    expect(show(spec("subscriber", "status"), status)).toEqual([
+      "workers: one, sticky {target}, prefetch 10, receipts 30s ×5",
+      "  a  2 in flight  since t0  no receipt yet",
+      "  b  2 in flight  since t0  last receipt t1",
+      "  backlog 4, parked 1, retrying 2, dead 3",
+      "  failure rate: 25% last hour, - last 24 hours",
+    ]);
+    expect(
+      show(spec("subscriber", "status"), {
+        ...status,
+        delivery: {
+          mode: "one",
+          strategy: { kind: "random" },
+          prefetch: null,
+          receipts: { ...RECEIPTS, errors: false },
+        },
+        instances: [],
+        backlog: null,
+      }),
+    ).toEqual([
+      "workers: one, random, receipts 30s ×5 (no errors)",
+      "  no instance connected",
+      "  backlog -, parked 1, retrying 2, dead 3",
+      "  failure rate: 25% last hour, - last 24 hours",
+    ]);
+    const letter = {
+      subscriber: "workers",
+      id: "e1",
+      delivery: "dl_1",
+      instance: "a",
+      attempts: 3,
+      lastError: { message: "db down", type: "Error", stack: "Error: db down\n at x" },
+      diedAt: "t2",
+      key: "o/r",
+      event: EVENT,
+    };
+    expect(show(spec("dead-letters", "list"), { deadLetters: [letter], next: "e1" })).toEqual([
+      "e1 workers github:push died t2 after 3 attempt(s) (key o/r: later events went on)",
+      "  Error: db down",
+      "  Error: db down\n   at x",
+      "more: --before e1",
+    ]);
+    expect(
+      show(spec("dead-letters", "list"), {
+        deadLetters: [
+          { ...letter, key: null, lastError: { message: "bare" } },
+          { ...letter, lastError: null },
+        ],
+        next: null,
+      }),
+    ).toEqual([
+      "e1 workers github:push died t2 after 3 attempt(s)",
+      "  bare",
+      "e1 workers github:push died t2 after 3 attempt(s) (key o/r: later events went on)",
+    ]);
+    expect(show(spec("dead-letters", "list"), { deadLetters: [], next: null })).toEqual([
+      "no dead letters",
+    ]);
+    expect(show(spec("dead-letters", "replay"), { replayed: 2 })).toEqual([
+      "replaying 2 dead letter(s)",
+    ]);
+    expect(show(spec("dead-letters", "drop"), { dropped: 1 })).toEqual([
+      "dropped 1 dead letter(s)",
+    ]);
+    expect(spec("dead-letters", "replay").prepare?.({ ids: "e1,,e2", subscriber: "w" })).toEqual({
+      ids: ["e1", "e2"],
+      subscriber: "w",
+    });
+    expect(spec("dead-letters", "drop").prepare?.({ all: true, subscriber: "w" })).toEqual({
+      all: true,
+      subscriber: "w",
+    });
   });
 
   it("events, usage, tenants, whoami", () => {
     expect(show(spec("event", "redeliver"), { queued: 2 })).toEqual([
-      "queued for 2 connected subscribers",
+      "sent again to 2 connected instances",
     ]);
     expect(show(spec("event", "redeliver"), { queued: 1 })).toEqual([
-      "queued for 1 connected subscriber",
+      "sent again to 1 connected instance",
     ]);
     // The cloud's answer says it in its own words too; 0 is no error.
     expect(
       show(spec("event", "redeliver"), { queued: 0, message: "no subscriber is connected" }),
     ).toEqual([
-      "no subscriber is connected right now; the event is kept, and a server collects it when it connects with since",
+      "no instance is connected right now; the event is kept: in mode one it goes out when an instance connects, in mode all when a server reconnects with since",
     ]);
     expect(
       show(EVENTS, {
@@ -236,6 +409,9 @@ describe("the human output", () => {
       bytes: 5,
       latencyP50Ms: null,
       latencyP95Ms: null,
+      deliveriesDone: 0,
+      redeliveries: 0,
+      deadLetters: 0,
     };
     expect(
       show(USAGE, {

@@ -37,9 +37,7 @@ function headerOf(source: ValueSource): string | undefined {
 function firstLookup(parts: readonly Node[], kind: Lookup["kind"]): string | undefined {
   for (const part of parts) {
     const inner =
-      part.kind === "value"
-        ? part.alternatives.find((each) => each.kind === kind)
-        : undefined;
+      part.kind === "value" ? part.alternatives.find((each) => each.kind === kind) : undefined;
     if (inner !== undefined && "arg" in inner) {
       return inner.arg;
     }
@@ -60,19 +58,27 @@ function headersRead(parts: readonly Node[]): string[] {
       return [];
     }
     if (part.kind === "value") {
-      return part.alternatives.slice(0, 1).flatMap((each) => (each.kind === "header" ? [each.arg] : []));
+      return part.alternatives
+        .slice(0, 1)
+        .flatMap((each) => (each.kind === "header" ? [each.arg] : []));
     }
     return headersRead(part.parts);
   });
 }
 
 /** The body a spec reads, from a payload: JSON, a form, or a form with one JSON field. */
-function bodyOf(spec: GenericSpec, payload: Readonly<Record<string, unknown>>): {
+function bodyOf(
+  spec: GenericSpec,
+  payload: Readonly<Record<string, unknown>>,
+): {
   readonly body: string;
   readonly contentType: string;
 } {
   const { contentTypes, formJsonField } = spec.accepts;
-  if (contentTypes.includes("form") && (!contentTypes.includes("json") || formJsonField !== undefined)) {
+  if (
+    contentTypes.includes("form") &&
+    (!contentTypes.includes("json") || formJsonField !== undefined)
+  ) {
     const form =
       formJsonField === undefined
         ? new URLSearchParams(
@@ -94,7 +100,10 @@ function stamp(spec: TimestampSpec, now: number): string {
 }
 
 /** Where the timestamp goes: a header, a key of the signature header, or a JSON path. */
-function timestampPlace(spec: TimestampSpec): { readonly kind: "header" | "pair" | "json"; readonly name: string } {
+function timestampPlace(spec: TimestampSpec): {
+  readonly kind: "header" | "pair" | "json";
+  readonly name: string;
+} {
   const { from } = spec;
   if ("header" in from) {
     return { kind: "header", name: from.header };
@@ -198,7 +207,10 @@ export function signerOf(
           headers.set(name, context.id);
         }
       }
-      const message = await renderBytes(verify.signed, scopeOf(headers, body, signed, pairs, inputs));
+      const message = await renderBytes(
+        verify.signed,
+        scopeOf(headers, body, signed, pairs, inputs),
+      );
       // A secret that is no key in the scheme's format signs nothing: the signature is empty, and
       // the receiver refuses the delivery as it would the provider's.
       const key = keyBytes(context.secret, verify.key);

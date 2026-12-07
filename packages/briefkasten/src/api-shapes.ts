@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { Limits, Mode, Name, TenantId, TenantStatus } from "./model";
-import { USAGE_DIMENSIONS } from "./ports";
+import { DeliveryPolicy, Limits, Mode, Name, TenantId, TenantStatus } from "./model";
+import { DELIVERY_STATUSES, USAGE_DIMENSIONS } from "./ports";
+import { ReceiptError } from "./protocol";
 
 /** The shapes the management API's operations take and answer. */
 
@@ -151,6 +152,8 @@ export const SubscriberTokenView = z.object({
   /** The one project it receives, or `null` for every project of the tenant. */
   project: Name.nullable(),
   filters: z.array(z.string()),
+  /** How its instances share its events, and whether they send receipts. */
+  delivery: DeliveryPolicy,
   createdAt: z.string(),
   prefix: z.string().optional(),
   lastUsedAt: z.string().nullable().optional(),
@@ -189,10 +192,17 @@ export const EventSummary = z.object({
   held: z.boolean(),
   /** A sample injected by `sources.test`, not a provider's delivery. */
   test: z.boolean(),
+  /**
+   * `delivered`: the subscribers without receipts it was sent to. `done`, `failed` and `pending`:
+   * the outcomes of the subscribers with receipts (failed attempts counted each), and the
+   * subscribers it is routed to that have it on its way; `dead`: its dead letters.
+   */
   deliveries: z.object({
     delivered: z.number().int().nonnegative(),
+    done: z.number().int().nonnegative(),
     failed: z.number().int().nonnegative(),
     pending: z.number().int().nonnegative(),
+    dead: z.number().int().nonnegative(),
   }),
   latencyMs: z.number().nonnegative().nullable(),
 });
@@ -204,6 +214,12 @@ export type EventSummary = z.infer<typeof EventSummary>;
  * is also a valid `BriefkastenEvent`, so an SDK listener reads it as one.
  */
 export const StreamEvent = EventSummary.extend({
+  /** On the stream as it always was: nothing is counted yet when an event is sent. */
+  deliveries: z.object({
+    delivered: z.number().int().nonnegative(),
+    failed: z.number().int().nonnegative(),
+    pending: z.number().int().nonnegative(),
+  }),
   tenant: z.string(),
   target: z.string().min(1),
   body: z.record(z.string(), z.unknown()),
@@ -211,14 +227,20 @@ export const StreamEvent = EventSummary.extend({
 export type StreamEvent = z.infer<typeof StreamEvent>;
 
 export const DeliveryView = z.object({
+  /** The delivery id a receipt named; null for a send without receipts. */
+  id: z.string().nullable(),
   subscriber: z.string(),
+  /** The instance it went to; null for a send without receipts. */
+  instance: z.string().nullable(),
   attempt: z.number().int().positive(),
   at: z.string(),
-  status: z.enum(["delivered", "failed", "pending"]),
+  status: z.enum(DELIVERY_STATUSES),
   latencyMs: z.number().nonnegative().nullable(),
-  error: z.string().nullable(),
+  durationMs: z.number().nonnegative().nullable(),
+  error: ReceiptError.nullable(),
   redelivery: z.boolean(),
 });
+export type DeliveryView = z.infer<typeof DeliveryView>;
 
 export const EventDetail = EventSummary.extend({
   headers: z.record(z.string(), z.string()),
@@ -239,10 +261,15 @@ export const UsageRowView = z.object({
   project: z.string().optional(),
   source: z.string().optional(),
   event: z.string().optional(),
+  subscriber: z.string().optional(),
   events: z.number().int().nonnegative(),
   verificationFailures: z.number().int().nonnegative(),
   deliveries: z.number().int().nonnegative(),
+  /** `failed`, `timeout` and `lost` outcomes of subscribers with receipts. */
   deliveryFailures: z.number().int().nonnegative(),
+  deliveriesDone: z.number().int().nonnegative(),
+  redeliveries: z.number().int().nonnegative(),
+  deadLetters: z.number().int().nonnegative(),
   rateLimited: z.number().int().nonnegative(),
   bytes: z.number().int().nonnegative(),
   latencyP50Ms: z.number().nonnegative().nullable(),
@@ -258,7 +285,7 @@ export const UsageQuery = z.object({
       z.array(z.enum(USAGE_DIMENSIONS)),
     )
     .optional()
-    .describe("hour or day, and project, source, event (comma-separated in a query)"),
+    .describe("hour or day, and project, source, event, subscriber (comma-separated in a query)"),
 });
 
 /** Every tenant's usage rows, each naming its tenant (`tenants.usage`). */
@@ -386,3 +413,69 @@ export const DeviceError = z.object({
   error_description: z.string().optional(),
 });
 export type DeviceError = z.infer<typeof DeviceError>;
+
+/** One connected instance of a subscriber, as the dispatcher sees it now. */
+export const InstanceView = z.object({
+  instance: z.string(),
+  /** Its open connections (more than one while a reconnect overlaps). */
+  connections: z.number().int().nonnegative(),
+  /** Events it holds and has not answered yet. */
+  inFlight: z.number().int().nonnegative(),
+  connectedAt: z.string(),
+  lastReceiptAt: z.string().nullable(),
+});
+export type InstanceView = z.infer<typeof InstanceView>;
+
+const Rate = z.object({
+  done: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  /** failed / (done + failed); null without outcomes. */
+  rate: z.number().min(0).max(1).nullable(),
+});
+
+/** A subscriber's delivery now: its instances, what waits, what failed (`delivery.status`). */
+export const DeliveryStatusView = z.object({
+  subscriber: Name,
+  delivery: DeliveryPolicy,
+  instances: z.array(InstanceView),
+  /** Events behind the group cursor (mode `one`); null in mode `all`. */
+  backlog: z.number().int().nonnegative().nullable(),
+  parked: z.number().int().nonnegative(),
+  retrying: z.number().int().nonnegative(),
+  dead: z.number().int().nonnegative(),
+  errorRate: z.object({ lastHour: Rate, lastDay: Rate }),
+});
+export type DeliveryStatusView = z.infer<typeof DeliveryStatusView>;
+
+/** An event whose attempts are used up, kept until replayed, dropped or past the retention. */
+export const DeadLetterView = z.object({
+  subscriber: Name,
+  /** The event's id: what `deadLetters.replay` and `deadLetters.drop` name. */
+  id: z.string(),
+  /** The delivery id of its last attempt. */
+  delivery: z.string(),
+  instance: z.string().nullable(),
+  attempts: z.number().int().positive(),
+  lastError: ReceiptError.nullable(),
+  diedAt: z.string(),
+  /** Its sticky key, when it has one: the later events of that key went on. */
+  key: z.string().nullable(),
+  event: EventSummary,
+});
+export type DeadLetterView = z.infer<typeof DeadLetterView>;
+
+export const DeadLettersPage = z.object({
+  deadLetters: z.array(DeadLetterView),
+  /** Pass as `before` for the next (older) page; null at the end. */
+  next: z.string().nullable(),
+});
+export type DeadLettersPage = z.infer<typeof DeadLettersPage>;
+
+/** Which dead letters of a subscriber: some, by event id, or all. */
+export const DeadLetterSelection = z
+  .object({
+    subscriber: Name,
+    ids: z.array(z.string().min(1)).min(1).max(1000).optional().describe("Event ids"),
+    all: z.boolean().optional().describe("Every dead letter of the subscriber"),
+  })
+  .refine((input) => (input.ids !== undefined) !== (input.all === true), "give ids, or all: true");

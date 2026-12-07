@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/cloudflare",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "briefkasten on Cloudflare: the gateway as a Worker, one Durable Object per tenant, hibernating WebSockets",
   "keywords": [
     "briefkasten",
@@ -45,6 +45,7 @@
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "test:workers": "vitest run --config vitest.workers.config.ts",
     "dev": "wrangler dev --env dev"
   },
@@ -56,6 +57,7 @@
   },
   "devDependencies": {
     "@briefkasten/adapter-github": "workspace:*",
+    "@briefkasten/testing": "workspace:*",
     "@types/node": "^22.0.0",
     "@vitest/coverage-v8": "4.1.11",
     "tsdown": "^0.22.3",

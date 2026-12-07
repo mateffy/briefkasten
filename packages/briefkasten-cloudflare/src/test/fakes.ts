@@ -1,7 +1,7 @@
 import { canonicalJson, sha256Hex, toBase64Url, type DesiredConfig } from "briefkasten";
 import { adapter as github } from "@briefkasten/adapter-github";
-import { webcrypto } from "node:crypto";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { generateKeyPairSync, sign } from "node:crypto";
+import { DatabaseSync, type SQLInputValue, type SQLOutputValue } from "node:sqlite";
 import type {
   Env,
   HibernatingSocket,
@@ -22,18 +22,19 @@ export function fakeSql(): SqlStorage & { readonly db: DatabaseSync } {
     db,
     exec(query, ...bindings) {
       const statements = query.split(";").filter((each) => each.trim() !== "");
+      let rows: Record<string, SQLOutputValue>[] = [];
       if (bindings.length === 0 && statements.length > 1) {
         db.exec(query);
-        return { toArray: () => [] };
+      } else {
+        const statement = db.prepare(query);
+        const values: SQLInputValue[] = bindings;
+        if (statement.columns().length > 0) {
+          rows = statement.all(...values);
+        } else {
+          statement.run(...values);
+        }
       }
-      const statement = db.prepare(query);
-      const values: SQLInputValue[] = bindings;
-      if (statement.columns().length > 0) {
-        const rows = statement.all(...values);
-        return { toArray: () => rows };
-      }
-      statement.run(...values);
-      return { toArray: () => [] };
+      return { toArray: () => rows };
     },
   };
 }
@@ -159,33 +160,27 @@ export function fakeEnv(overrides: Partial<Env> = {}): Env {
   return { TENANTS: unused, DIRECTORY: unused, JURISDICTION: "eu", ...overrides };
 }
 
+const ED25519_BYTES = 32;
+
 /** A control plane's Ed25519 signing key. */
 export interface Keys {
   readonly publicKey: string;
   sign(config: DesiredConfig): Promise<string>;
 }
 
-export async function signingKeys(): Promise<Keys> {
-  const pair = await webcrypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
-  if (!("privateKey" in pair)) {
-    throw new Error("Ed25519 gave no key pair");
-  }
-  const publicKey = toBase64Url(
-    new Uint8Array(await webcrypto.subtle.exportKey("raw", pair.publicKey)),
-  );
-  return {
-    publicKey,
-    sign: async (config) =>
-      toBase64Url(
-        new Uint8Array(
-          await webcrypto.subtle.sign(
-            "Ed25519",
-            pair.privateKey,
-            new TextEncoder().encode(canonicalJson(config)),
-          ),
+export function signingKeys(): Promise<Keys> {
+  const pair = generateKeyPairSync("ed25519");
+  // An Ed25519 public key's DER ends with its 32 raw bytes.
+  const raw = pair.publicKey.export({ type: "spki", format: "der" }).subarray(-ED25519_BYTES);
+  return Promise.resolve({
+    publicKey: toBase64Url(new Uint8Array(raw)),
+    sign: (config) =>
+      Promise.resolve(
+        toBase64Url(
+          new Uint8Array(sign(null, Buffer.from(canonicalJson(config)), pair.privateKey)),
         ),
       ),
-  };
+  });
 }
 
 export const SUBSCRIBER_TOKEN = "bk_sub_integration0123456789abcdefghijklmn";
@@ -197,7 +192,7 @@ export async function desiredConfig(
   overrides: Partial<DesiredConfig> = {},
 ): Promise<DesiredConfig> {
   return {
-    schema: 2,
+    schema: 3,
     tenant,
     version,
     issuedAt: new Date().toISOString(),
@@ -210,6 +205,7 @@ export async function desiredConfig(
       retentionDays: 3,
       ratePerSourcePerMinute: 600,
       overLimit: "refuse",
+      delivery: { modes: ["all", "one"], receipts: true, maxInstances: 10, maxInFlight: 100 },
     },
     projects: [
       {
@@ -232,6 +228,7 @@ export async function desiredConfig(
         project: "acme-shop",
         tokenSha256: await sha256Hex(SUBSCRIBER_TOKEN),
         filters: [],
+        delivery: { mode: "all", receipts: null },
       },
     ],
     ...overrides,
@@ -242,9 +239,9 @@ export async function desiredConfig(
 export async function githubDelivery(
   event?: string,
 ): Promise<{ headers: Record<string, string>; body: string }> {
-  const sample = (github.samples ?? []).find((each) => event === undefined || each.event === event);
+  const sample = github.samples?.find((each) => event === undefined || each.event === event);
   if (sample === undefined) {
-    throw new Error(`no github sample ${event ?? ""}`);
+    throw new Error(`no github sample ${String(event)}`);
   }
   const delivery = await sample.delivery({
     secret: GITHUB_SECRET,

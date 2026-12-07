@@ -1,5 +1,4 @@
-import { eventAddress, type BriefkastenEvent } from "./events";
-import { compileFilter, matchesAny } from "./glob";
+import { compilePattern, matchesCompiled, type BriefkastenEvent } from "./events";
 import type { ListenerContext } from "./listeners";
 
 /**
@@ -8,7 +7,12 @@ import type { ListenerContext } from "./listeners";
  * concurrency policy) and receive a context built by the injected factory.
  */
 
-export type ContextFactory = (name: string, event: BriefkastenEvent) => ListenerContext;
+/** Builds a handler's context; `signal` aborts when the event's delivery is revoked or runs too long. */
+export type ContextFactory = (
+  name: string,
+  event: BriefkastenEvent,
+  signal: AbortSignal,
+) => ListenerContext;
 
 interface HandlerEntry {
   readonly patterns: readonly string[];
@@ -31,7 +35,7 @@ export class Dispatcher {
   ): void {
     this.handlers.push({
       patterns: [...patterns],
-      filters: patterns.map(compileFilter),
+      filters: patterns.map(compilePattern),
       name,
       handler,
       ...(eventName === undefined ? {} : { eventName }),
@@ -52,17 +56,20 @@ export class Dispatcher {
     return [...sources];
   }
 
-  dispatch(event: BriefkastenEvent): Promise<readonly unknown[]> {
+  /** Runs the matching handlers; `signal` (default: one that never aborts) reaches their context. */
+  dispatch(
+    event: BriefkastenEvent,
+    signal: AbortSignal = new AbortController().signal,
+  ): Promise<readonly unknown[]> {
     const tasks: Promise<unknown>[] = [];
     for (const entry of this.handlers) {
       if (entry.eventName !== undefined && entry.eventName !== event.event) {
         continue;
       }
-      const address = eventAddress(event);
-      if (!matchesAny(entry.filters, address)) {
+      if (!matchesCompiled(entry.filters, event)) {
         continue;
       }
-      tasks.push(Promise.resolve(entry.handler(this.createContext(entry.name, event))));
+      tasks.push(Promise.resolve(entry.handler(this.createContext(entry.name, event, signal))));
     }
     return Promise.all(tasks);
   }

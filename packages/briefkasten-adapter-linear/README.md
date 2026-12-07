@@ -1,6 +1,15 @@
 # @briefkasten/adapter-linear
 
-The Linear adapter for [briefkasten](https://www.npmjs.com/package/briefkasten): Linear's
+[![npm](https://img.shields.io/npm/v/@briefkasten/adapter-linear?style=flat-square&labelColor=000000&color=ffcc00)](https://www.npmjs.com/package/@briefkasten/adapter-linear)
+[![License: MIT](https://img.shields.io/badge/license-MIT-8ff0a4?style=flat-square&labelColor=000000)](LICENSE)
+
+**The Linear adapter for briefkasten: Linear's webhooks as verified, typed events.**
+
+[briefkasten on GitHub](https://github.com/mateffy/briefkasten#readme) ·
+[Docs](https://briefkasten.fabrik.computer/docs/adapters/linear) ·
+[All packages](https://github.com/mateffy/briefkasten#packages)
+
+Linear's
 webhooks, Agent Session events included, verified with `Linear-Signature` (HMAC-SHA256) and a
 five-minute timestamp window, as typed events.
 
@@ -20,10 +29,10 @@ hooks.on("linear:issue", async (event) => {
   console.log(event.body.action);
 });
 
-// Mount it: a fetch handler, or `hooks.node` for Express and node:http.
-app.post("/webhooks/*", (c) => hooks.fetch(c.req.raw));
+// A fetch handler (Hono, Next.js, a Worker); `hooks.node` for Express and node:http.
+export default { fetch: hooks.fetch };
 ```
 
-Docs: <https://briefkasten.fabrik.computer/docs/adapters/linear>
+## License
 
-MIT licensed.
+MIT

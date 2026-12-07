@@ -12,8 +12,7 @@ export const slackInteractivity = presetAdapter(
     id: "slack-interactivity",
     name: "Slack interactivity",
     category: "chat",
-    description:
-      "Button presses, menus and modal submissions from a Slack app.",
+    description: "Button presses, menus and modal submissions from a Slack app.",
     verification:
       "Slack signs each request with HMAC-SHA256 of `v0:<timestamp>:<body>` (`X-Slack-Signature`), keyed with the app's signing secret; the timestamp must be within five minutes.",
     docs: SLACK_DOCS,
@@ -31,7 +30,12 @@ export const slackInteractivity = presetAdapter(
       dedupe: { id: "{json:trigger_id}" },
       respond: { accepted: { status: 200, contentType: "text/plain", body: "" } },
     },
-    events: eventTable(["interaction.block_actions", "interaction.view_submission", "interaction.shortcut", "interaction.message_action"]),
+    events: eventTable([
+      "interaction.block_actions",
+      "interaction.view_submission",
+      "interaction.shortcut",
+      "interaction.message_action",
+    ]),
     targetDescription: "a workspace and channel or view: T123:C456",
     fixtures: [
       {
@@ -45,7 +49,11 @@ export const slackInteractivity = presetAdapter(
           trigger_id: "1796558400.acme.trigger",
           actions: [{ action_id: "approve", type: "button", value: "deploy-42" }],
         },
-        expect: { event: "interaction.block_actions", target: "T0ACME:C0SHOP", dedupe: "1796558400.acme.trigger" },
+        expect: {
+          event: "interaction.block_actions",
+          target: "T0ACME:C0SHOP",
+          dedupe: "1796558400.acme.trigger",
+        },
       },
     ],
   }),

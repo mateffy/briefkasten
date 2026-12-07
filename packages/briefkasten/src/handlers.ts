@@ -2,6 +2,8 @@ import type { ActionCaller } from "./adapter";
 import { matchesPattern, type BriefkastenEvent } from "./events";
 import { messageOf } from "./messages";
 import type { AnyBody, TypedEvent } from "./patterns";
+import type { DeliveryInfo } from "./protocol";
+import type { NackOptions } from "./receipts";
 
 /**
  * The handlers an embedded app and a client register with `on(pattern, handler)`, and how an
@@ -16,6 +18,14 @@ export interface HandlerContext {
   readonly signal: AbortSignal;
   /** The actions of the event's adapter, where it has any (`context.actions.github.call(…)`). */
   readonly actions: Readonly<Record<string, ActionCaller>>;
+  /**
+   * With delivery receipts: the event's delivery (its attempt, its lease); `null` without them.
+   * A handler that returns answers `done`, one that throws `failed`; `ack()` and `nack()` answer
+   * by hand, after which the return is ignored. Without receipts they do nothing.
+   */
+  readonly delivery: DeliveryInfo | null;
+  ack(): void;
+  nack(options?: NackOptions): void;
 }
 
 export type Handler<Body = AnyBody> = (

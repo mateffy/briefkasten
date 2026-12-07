@@ -32,7 +32,7 @@ const acmeAdapter: Adapter<{ readonly shop?: string | undefined }> = {
       if (!context.secrets.some((secret) => signature === acmeSignature(secret, body))) {
         return { response: new Response("bad signature", { status: 401 }), events: [] };
       }
-      const kind = request.headers.get("x-acme-event") ?? "";
+      const kind = request.headers.get("x-acme-event") === "order" ? "order" : "ping";
       const parsed: unknown = JSON.parse(body);
       const schema = kind === "order" ? acmeEvents.order : acmeEvents.ping;
       const payload = schema.safeParse(parsed);
@@ -52,12 +52,6 @@ const acmeAdapter: Adapter<{ readonly shop?: string | undefined }> = {
           },
         ],
       };
-    },
-    actions: {
-      refund: {
-        inputSchema: z.object({ amount: z.number() }),
-        run: (input) => Promise.resolve({ refunded: input.args }),
-      },
     },
   }),
 };

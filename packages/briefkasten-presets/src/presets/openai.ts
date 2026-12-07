@@ -12,8 +12,7 @@ export const openai = presetAdapter(
     id: "openai",
     name: "OpenAI",
     category: "data",
-    description:
-      "Background responses, batches and fine-tuning jobs from OpenAI.",
+    description: "Background responses, batches and fine-tuning jobs from OpenAI.",
     verification:
       "OpenAI signs each delivery the Standard Webhooks way (`webhook-signature`), keyed with the endpoint's signing secret; the timestamp must be within five minutes.",
     docs: "https://developers.openai.com/api/docs/guides/webhooks",

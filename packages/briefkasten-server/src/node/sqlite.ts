@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import type { EventStore, KeyValueStore } from "briefkasten";
+import type { DeliveryStore } from "../delivery/store";
 import { sqlStores, type SqlDriver } from "../sql";
 
 /** The SQL stores (`../sql`) in a `node:sqlite` database file: the default event store on Node. */
@@ -7,6 +8,7 @@ import { sqlStores, type SqlDriver } from "../sql";
 export interface SqliteStores {
   readonly events: EventStore;
   readonly kv: KeyValueStore;
+  readonly delivery: DeliveryStore;
   close(): void;
 }
 

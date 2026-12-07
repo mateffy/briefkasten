@@ -13,8 +13,7 @@ export const discord = presetAdapter(
     id: "discord",
     name: "Discord interactions",
     category: "chat",
-    description:
-      "Slash commands, buttons and modals from a Discord application.",
+    description: "Slash commands, buttons and modals from a Discord application.",
     verification:
       "Discord signs each interaction with Ed25519 (`X-Signature-Ed25519`) over the timestamp and the body; it is checked with the application's public key.",
     docs: "https://docs.discord.com/developers/interactions/overview",
@@ -62,7 +61,12 @@ export const discord = presetAdapter(
       dedupe: { id: "{json:id}" },
       respond: { accepted: { status: 200, body: { type: 5 } } },
     },
-    events: eventTable(["interaction.command", "interaction.component", "interaction.autocomplete", "interaction.modal"]),
+    events: eventTable([
+      "interaction.command",
+      "interaction.component",
+      "interaction.autocomplete",
+      "interaction.modal",
+    ]),
     targetDescription: "a guild and channel: <guild id>:<channel id>",
     fixtures: [
       {

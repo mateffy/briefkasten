@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/server",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "The briefkasten gateway (createGateway): hooks, the management API and the event stream, with a Node runtime over node:sqlite (@briefkasten/server/node)",
   "keywords": [
     "briefkasten",
@@ -48,7 +48,8 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@briefkasten/presets": "workspace:*",
@@ -58,6 +59,7 @@
   "devDependencies": {
     "@briefkasten/adapter-generic": "workspace:*",
     "@briefkasten/adapter-github": "workspace:*",
+    "@briefkasten/testing": "workspace:*",
     "@types/node": "^22.0.0",
     "tsdown": "^0.22.3",
     "typescript": "^5.8.0",

@@ -2,9 +2,9 @@ import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { adapter, nightwatch } from "./nightwatch";
 
-/** HMAC-SHA256 of the raw body, lowercase hex, as Nightwatch computes it. */
-function signatureOf(secret: string, body: Uint8Array): string {
-  return createHmac("sha256", secret).update(body).digest("hex");
+/** HMAC-SHA256 of the raw bytes, lowercase hex, as Nightwatch computes it. */
+function signatureOf(secret: string, raw: Uint8Array): string {
+  return createHmac("sha256", secret).update(raw).digest("hex");
 }
 
 const SECRET = "nightwatch-signing-secret";

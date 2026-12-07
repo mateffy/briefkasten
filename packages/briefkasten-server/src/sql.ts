@@ -2,12 +2,17 @@ import { z } from "zod";
 import {
   BriefkastenEvent,
   COUNTERS,
+  DELIVERY_STATUSES,
+  ReceiptError,
   type Delivery,
   type EventStore,
   type KeyValueStore,
   type StoredEvent,
 } from "briefkasten";
+import { DELIVERY_SCHEMA, sqlDeliveryStore } from "./delivery/sql-store";
+import type { DeliveryStore } from "./delivery/store";
 import { countsOf, groupUsage, hourOf, inRange, type MeterRow } from "./memory";
+import { migrateEvents, recordEventsSchema } from "./sql-migrations";
 
 /**
  * The SQL stores: events (kept for the retention window, in arrival order), their deliveries,
@@ -32,6 +37,7 @@ export interface SqlDriver {
 export interface SqlStores {
   readonly events: EventStore;
   readonly kv: KeyValueStore;
+  readonly delivery: DeliveryStore;
 }
 
 const SCHEMA = `
@@ -62,13 +68,17 @@ CREATE TABLE IF NOT EXISTS meter (
   project TEXT NOT NULL,
   source TEXT NOT NULL,
   event TEXT NOT NULL,
+  subscriber TEXT NOT NULL,
   events INTEGER NOT NULL,
   verificationFailures INTEGER NOT NULL,
   deliveries INTEGER NOT NULL,
   deliveryFailures INTEGER NOT NULL,
   rateLimited INTEGER NOT NULL,
   bytes INTEGER NOT NULL,
-  PRIMARY KEY (tenant, hour, project, source, event)
+  deliveriesDone INTEGER NOT NULL,
+  redeliveries INTEGER NOT NULL,
+  deadLetters INTEGER NOT NULL,
+  PRIMARY KEY (tenant, hour, project, source, event, subscriber)
 );
 CREATE TABLE IF NOT EXISTS kv (
   key TEXT PRIMARY KEY,
@@ -87,14 +97,19 @@ const StoredEventSchema = BriefkastenEvent.extend({
 });
 
 const DeliverySchema = z.object({
+  id: z.string().nullable(),
   subscriber: z.string(),
+  instance: z.string().nullable(),
   attempt: z.number(),
   at: z.string(),
-  status: z.enum(["delivered", "failed"]),
+  status: z.enum(DELIVERY_STATUSES),
   latencyMs: z.number().nullable(),
-  error: z.string().nullable(),
+  durationMs: z.number().nullable(),
+  error: ReceiptError.nullable(),
   redelivery: z.boolean(),
 });
+const DeliveryRow = z.object({ seq: z.number(), json: z.string() });
+const IdRow = z.object({ id: z.string() });
 
 const EventRow = z.object({ json: z.string() });
 const SeqRow = z.object({ seq: z.number() });
@@ -104,15 +119,20 @@ const MeterSchema = z.object({
   project: z.string(),
   source: z.string(),
   event: z.string(),
+  subscriber: z.string(),
   events: z.number(),
   verificationFailures: z.number(),
   deliveries: z.number(),
   deliveryFailures: z.number(),
   rateLimited: z.number(),
   bytes: z.number(),
+  deliveriesDone: z.number(),
+  redeliveries: z.number(),
+  deadLetters: z.number(),
 });
 
 const FIELDS: readonly ("project" | "source" | "event")[] = ["project", "source", "event"];
+const NO_KEEP: ReadonlySet<string> = new Set();
 
 /** Runs synchronous database work as the port's promise: a throw becomes a rejection. */
 function attempt<T>(work: () => T): Promise<T> {
@@ -132,7 +152,10 @@ export function sqlStores(
   options: { readonly now?: () => number } = {},
 ): SqlStores {
   const now = options.now ?? Date.now;
+  migrateEvents(driver);
   driver.script(SCHEMA);
+  driver.script(DELIVERY_SCHEMA);
+  recordEventsSchema(driver);
 
   const all = (sql: string, ...values: SqlValue[]): unknown[] => driver.all(sql, ...values);
   const run = (sql: string, ...values: SqlValue[]): number => driver.run(sql, ...values);
@@ -205,6 +228,15 @@ export function sqlStores(
           ),
         );
       }),
+    newest: (tenant) =>
+      attempt(() => {
+        const [row] = all(
+          `SELECT id FROM events WHERE tenant = ? AND verified = 1 AND held = 0
+           ORDER BY seq DESC LIMIT 1`,
+          tenant,
+        );
+        return row === undefined ? undefined : IdRow.parse(row).id;
+      }),
     get: (tenant, id) =>
       attempt(
         () =>
@@ -242,6 +274,24 @@ export function sqlStores(
           JSON.stringify(delivery),
         );
       }),
+    updateDelivery: (tenant, eventId, deliveryId, patch) =>
+      attempt(() => {
+        for (const row of all(
+          "SELECT seq, json FROM deliveries WHERE tenant = ? AND event_id = ?",
+          tenant,
+          eventId,
+        )) {
+          const { seq, json: text } = DeliveryRow.parse(row);
+          const delivery = DeliverySchema.parse(JSON.parse(text));
+          if (delivery.id === deliveryId) {
+            run(
+              "UPDATE deliveries SET json = ? WHERE seq = ?",
+              JSON.stringify({ ...delivery, ...patch }),
+              seq,
+            );
+          }
+        }
+      }),
     deliveries: (tenant, eventId) =>
       attempt(() =>
         all(
@@ -255,14 +305,16 @@ export function sqlStores(
         const counts = countsOf(entry);
         const updates = COUNTERS.map((counter) => `${counter} = ${counter} + excluded.${counter}`);
         run(
-          `INSERT INTO meter (tenant, hour, project, source, event, ${COUNTERS.join(", ")})
-           VALUES (?, ?, ?, ?, ?, ${COUNTERS.map(() => "?").join(", ")})
-           ON CONFLICT (tenant, hour, project, source, event) DO UPDATE SET ${updates.join(", ")}`,
+          `INSERT INTO meter (tenant, hour, project, source, event, subscriber, ${COUNTERS.join(", ")})
+           VALUES (?, ?, ?, ?, ?, ?, ${COUNTERS.map(() => "?").join(", ")})
+           ON CONFLICT (tenant, hour, project, source, event, subscriber)
+           DO UPDATE SET ${updates.join(", ")}`,
           entry.tenant,
           hourOf(entry.at),
           entry.project,
           entry.source,
           entry.event,
+          entry.subscriber,
           ...COUNTERS.map((counter) => counts[counter]),
         );
       }),
@@ -276,22 +328,32 @@ export function sqlStores(
               project: parsed.project,
               source: parsed.source,
               event: parsed.event,
+              subscriber: parsed.subscriber,
               counts: parsed,
             };
           })
           .filter((row) => inRange(row.hour, query.from, query.to));
         return groupUsage(rows, query.by);
       }),
-    prune: (tenant, before) =>
+    prune: (tenant, before, keep = NO_KEEP) =>
       attempt(() => {
+        const kept = JSON.stringify([...keep]);
         run(
           `DELETE FROM deliveries WHERE tenant = ? AND event_id IN
-             (SELECT id FROM events WHERE tenant = ? AND at_ms < ?)`,
+             (SELECT id FROM events WHERE tenant = ? AND at_ms < ?
+                AND id NOT IN (SELECT value FROM json_each(?)))`,
           tenant,
           tenant,
           before,
+          kept,
         );
-        return run("DELETE FROM events WHERE tenant = ? AND at_ms < ?", tenant, before);
+        return run(
+          `DELETE FROM events WHERE tenant = ? AND at_ms < ?
+             AND id NOT IN (SELECT value FROM json_each(?))`,
+          tenant,
+          before,
+          kept,
+        );
       }),
     dropTenant: (tenant) =>
       attempt(() => {
@@ -336,5 +398,5 @@ export function sqlStores(
       ),
   };
 
-  return { events, kv };
+  return { events, kv, delivery: sqlDeliveryStore(driver) };
 }

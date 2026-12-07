@@ -1,3 +1,4 @@
+import { ALL_DELIVERY } from "briefkasten";
 import { describe, expect, it } from "vitest";
 import { memoryStores } from "./memory";
 import { SCHEMA_KEY, TENANTS_SCHEMA, migrateTenants } from "./migrations";
@@ -26,7 +27,16 @@ const OLD_TENANT = {
     },
     empty: { sources: {}, routes: [] },
   },
-  tokens: {},
+  tokens: {
+    laptop: {
+      scope: "subscribe",
+      project: null,
+      filters: [],
+      tokenSha256: "a".repeat(64),
+      createdAt: "",
+    },
+    ci: { scope: "manage", project: null, filters: [], tokenSha256: "b".repeat(64), createdAt: "" },
+  },
 };
 
 describe("migrating stored tenants", () => {
@@ -38,6 +48,11 @@ describe("migrating stored tenants", () => {
     const migrated: unknown = JSON.parse((await kv.get("tenant:t_acme")) ?? "{}");
     expect(migrated).toEqual({
       ...OLD_TENANT,
+      limits: { ...OLD_TENANT.limits, delivery: ALL_DELIVERY },
+      tokens: {
+        laptop: { ...OLD_TENANT.tokens.laptop, delivery: { mode: "all", receipts: null } },
+        ci: { ...OLD_TENANT.tokens.ci, delivery: null },
+      },
       projects: {
         shop: {
           sources: {
@@ -55,7 +70,9 @@ describe("migrating stored tenants", () => {
     // Done once: a row written since is not touched again.
     await kv.put("tenant:t_new", JSON.stringify({ name: "t_new", projects: { p: "x" } }));
     await migrateTenants(kv);
-    expect(await kv.get("tenant:t_new")).toBe(JSON.stringify({ name: "t_new", projects: { p: "x" } }));
+    expect(await kv.get("tenant:t_new")).toBe(
+      JSON.stringify({ name: "t_new", projects: { p: "x" } }),
+    );
   });
 
   it("leaves a source without a secret as it is, and records the schema of an empty store", async () => {
@@ -68,6 +85,8 @@ describe("migrating stored tenants", () => {
     expect(JSON.parse((await kv.get("tenant:t_odd")) ?? "{}")).toEqual({
       name: "t_odd",
       projects: { p: { sources: { s: { adapter: "x" } } } },
+      limits: { delivery: ALL_DELIVERY },
+      tokens: {},
     });
   });
 

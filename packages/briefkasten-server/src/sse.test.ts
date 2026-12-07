@@ -18,6 +18,7 @@ describe("sseResponse", () => {
     const response = sseResponse({
       items: items(),
       close: () => (closed += 1),
+      receive: () => Promise.resolve(),
       ended: () => undefined,
     });
     expect(response.headers.get("content-type")).toBe("text/event-stream; charset=utf-8");

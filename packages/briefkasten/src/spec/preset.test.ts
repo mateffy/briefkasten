@@ -15,7 +15,10 @@ import {
 const NOW = Date.parse("2026-12-06T12:00:00.000Z");
 
 async function hmacHex(secret: string, body: string): Promise<string> {
-  return encode(await hmac("sha256", new TextEncoder().encode(secret), new TextEncoder().encode(body)), "hex");
+  return encode(
+    await hmac("sha256", new TextEncoder().encode(secret), new TextEncoder().encode(body)),
+    "hex",
+  );
 }
 
 const acme = definePreset({
@@ -34,7 +37,10 @@ const acme = definePreset({
   spec: {
     verify: {
       scheme: "hmac",
-      signature: { from: { header: "x-acme-signature" }, format: { kind: "plain", prefix: "sha256=" } },
+      signature: {
+        from: { header: "x-acme-signature" },
+        format: { kind: "plain", prefix: "sha256=" },
+      },
     },
     event: { template: "{json:type}" },
     target: { template: "{input:account}:{json:id}" },
@@ -56,7 +62,7 @@ const acme = definePreset({
 describe("a preset's adapter", () => {
   const adapter = presetAdapter(acme);
 
-  it("is an ordinary adapter: id, name, events, samples, secret and options", async () => {
+  it("is an ordinary adapter: id, name, events, samples, secret and options", () => {
     expect(adapter.id).toBe("acme");
     expect(adapter.name).toBe("Acme");
     expect(adapter.preset).toBe(acme);
@@ -64,7 +70,9 @@ describe("a preset's adapter", () => {
     expect(adapter.secret).toEqual(acme.secret);
     expect(adapter.targetDescription).toBe("an order: <account>:<order id>");
     expect(adapter.arbitraryEvents).toBeUndefined();
-    expect(adapter.samples?.map((each) => [each.event, each.title])).toEqual([["order.created", "An order was placed"]]);
+    expect(adapter.samples?.map((each) => [each.event, each.title])).toEqual([
+      ["order.created", "An order was placed"],
+    ]);
     expect(adapter.optionsSchema.safeParse({ account: "acct_1" }).success).toBe(true);
     expect(adapter.optionsSchema.safeParse({}).success).toBe(false);
     expect(adapter.optionsSchema.safeParse({ account: "a", overrides: "x" }).success).toBe(false);
@@ -78,8 +86,15 @@ describe("a preset's adapter", () => {
     }
     const delivery = await sample.delivery({ secret: "acme-secret", now: NOW, id: "dlv_x" });
     const request = (): Request =>
-      new Request("https://hooks.example/x", { method: "POST", headers: delivery.headers, body: delivery.body });
-    const instance = adapter.create({ account: "acct_1" }, { tenant: "t", project: "p", source: "acme", secrets: ["acme-secret"] });
+      new Request("https://hooks.example/x", {
+        method: "POST",
+        headers: delivery.headers,
+        body: delivery.body,
+      });
+    const instance = adapter.create(
+      { account: "acct_1" },
+      { tenant: "t", project: "p", source: "acme", secrets: ["acme-secret"] },
+    );
     const result = await instance.handleWebhook(request(), { rest: "" });
     expect(result.events).toEqual([
       {
@@ -95,7 +110,9 @@ describe("a preset's adapter", () => {
       { account: "acct_1", overrides: { event: { template: "acme.{json:type}" } } },
       { tenant: "t", project: "p", source: "acme", secrets: ["acme-secret"] },
     );
-    expect((await renamed.handleWebhook(request(), { rest: "" })).events[0]?.event).toBe("acme.order.created");
+    expect((await renamed.handleWebhook(request(), { rest: "" })).events[0]?.event).toBe(
+      "acme.order.created",
+    );
   });
 
   it("takes a provider's code: options, actions, start and refine", async () => {
@@ -116,7 +133,10 @@ describe("a preset's adapter", () => {
     expect(coded.optionsSchema.safeParse({ account: "a", flag: "no" }).success).toBe(false);
     expect(coded.optionsSchema.safeParse({ account: "a", flag: true }).success).toBe(true);
     expect(coded.samples).toEqual([]);
-    const instance = coded.create({ account: "a", flag: true }, { tenant: "t", project: "p", source: "acme", secrets: ["s"] });
+    const instance = coded.create(
+      { account: "a", flag: true },
+      { tenant: "t", project: "p", source: "acme", secrets: ["s"] },
+    );
     expect(await instance.actions?.["echo"]?.run({ target: "x", args: {} })).toBe(true);
     await instance.start?.({ source: "acme" });
     expect(started).toEqual(["acme@acme"]);
@@ -180,7 +200,14 @@ describe("a preset's builders", () => {
     expect(seen[0]?.headers.get("x-acme-signature")).toMatch(/^sha256=[0-9a-f]{64}$/);
     const unsigned: Preset = {
       ...acme,
-      spec: { verify: { scheme: "ed25519", publicKey: "{input:k}", signature: { from: { header: "x" } }, signed: "{body}" } },
+      spec: {
+        verify: {
+          scheme: "ed25519",
+          publicKey: "{input:k}",
+          signature: { from: { header: "x" } },
+          signed: "{body}",
+        },
+      },
     };
     expect(fixtureBuilders(unsigned)).toEqual({});
     expect(presetAdapter(unsigned).samples).toEqual([]);

@@ -11,8 +11,7 @@ export const render = presetAdapter(
     id: "render",
     name: "Render",
     category: "ci-deploy",
-    description:
-      "Builds, deploys and failures of Render services.",
+    description: "Builds, deploys and failures of Render services.",
     verification:
       "Render signs each delivery the Standard Webhooks way (`webhook-signature`), keyed with the webhook's signing secret; the timestamp must be within five minutes.",
     docs: "https://render.com/docs/webhooks",
@@ -29,7 +28,14 @@ export const render = presetAdapter(
       dedupe: { id: standardWebhooksId("webhook") },
       respond: { accepted: { status: 200 } },
     },
-    events: eventTable(["build_started", "build_ended", "deploy_started", "deploy_ended", "server_failed", "cron_job_run_ended"]),
+    events: eventTable([
+      "build_started",
+      "build_ended",
+      "deploy_started",
+      "deploy_ended",
+      "server_failed",
+      "cron_job_run_ended",
+    ]),
     targetDescription: "a Render service id",
     fixtures: [
       {
@@ -38,7 +44,12 @@ export const render = presetAdapter(
         payload: {
           type: "deploy_ended",
           timestamp: "2026-12-06T12:00:00.000Z",
-          data: { id: "evt-acme1", serviceId: "srv-acmeshop", serviceName: "acme-shop", status: "succeeded" },
+          data: {
+            id: "evt-acme1",
+            serviceId: "srv-acmeshop",
+            serviceName: "acme-shop",
+            status: "succeeded",
+          },
         },
         expect: { event: "deploy_ended", target: "srv-acmeshop", dedupe: "dlv_test" },
       },

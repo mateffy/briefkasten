@@ -13,6 +13,7 @@ import { INSTANCE, OBJECT_HEADER } from "./tenant";
  *
  *   POST /t/<tenant>/hooks/<project>/<source>   a provider's delivery (size and rate checked here first)
  *   GET  /t/<tenant>/stream                     the event stream (SSE, or a WebSocket upgrade)
+ *   POST /t/<tenant>/stream/receipts            an SSE client's delivery receipts
  *   *    /api/v1/tenants/<tenant>[/config]     an admin's change to one tenant, or its pushed config
  *   *    /api/v1/…  with `Briefkasten-Tenant`   an admin's call on a tenant's endpoints (the only way:
  *                                               there are no `/tenants/<tenant>/…` copies of them)
@@ -233,11 +234,14 @@ export function createWorker(options: WorkerOptions = {}): WorkerHandler {
         ...(env.VERSION === undefined ? {} : { version: env.VERSION }),
       });
     }
-    const addressed = /^\/t\/([^/]+)\/(hooks(?:\/.*)?|stream)$/.exec(path);
+    const addressed = /^\/t\/([^/]+)\/(hooks(?:\/.*)?|stream(?:\/receipts)?)$/.exec(path);
     if (addressed !== null) {
       const tenant = tenantName(addressed[1]);
       if (tenant === undefined) {
         return failure(HTTP_NOT_FOUND, "not_found", "no such tenant");
+      }
+      if (addressed[2] === "stream/receipts") {
+        return forward(env, tenant, request, await request.arrayBuffer());
       }
       return addressed[2] === "stream"
         ? forward(env, tenant, request, undefined)

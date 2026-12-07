@@ -11,8 +11,7 @@ export const vercel = presetAdapter(
     id: "vercel",
     name: "Vercel",
     category: "ci-deploy",
-    description:
-      "Deployments and projects from a Vercel team.",
+    description: "Deployments and projects from a Vercel team.",
     verification:
       "Vercel signs each delivery with HMAC-SHA1 of the body (`x-vercel-signature`), keyed with the webhook's secret.",
     docs: "https://vercel.com/docs/webhooks/webhooks-api#securing-webhooks",
@@ -23,7 +22,11 @@ export const vercel = presetAdapter(
     secret: { origin: "provider", format: "token", label: "Webhook secret" },
     inputs: {},
     spec: {
-      verify: { scheme: "hmac", algorithm: "sha1", signature: { from: { header: "x-vercel-signature" } } },
+      verify: {
+        scheme: "hmac",
+        algorithm: "sha1",
+        signature: { from: { header: "x-vercel-signature" } },
+      },
       event: { template: "{json:type}" },
       target: { template: "{json:payload.project.id|payload.projectId}" },
       dedupe: { id: "{json:id}" },
@@ -54,7 +57,11 @@ export const vercel = presetAdapter(
             target: "production",
           },
         },
-        expect: { event: "deployment.succeeded", target: "prj_acmeshop", dedupe: "uHHoFn6p0r4OQKgYfDEqSUpL" },
+        expect: {
+          event: "deployment.succeeded",
+          target: "prj_acmeshop",
+          dedupe: "uHHoFn6p0r4OQKgYfDEqSUpL",
+        },
       },
     ],
   }),

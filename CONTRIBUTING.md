@@ -16,8 +16,11 @@ That does not mean your change is lost:
 Before you open a pull request:
 
 1. `pnpm install`, then `pnpm build`, `pnpm typecheck`, `pnpm lint`, `pnpm fmt:check` and
-   `pnpm test` pass.
-2. Each source file keeps its colocated `*.test.ts`, and new code comes with tests.
+   `pnpm test:coverage` pass.
+2. Each source file keeps its colocated `*.test.ts`, and new code comes with tests. Every package
+   is held to 100% coverage of statements, branches, functions and lines, per file. Code no test
+   reaches is deleted, not excluded: only generated files may be left out. Each package's
+   `src/meta.test.ts` checks this (`@briefkasten/testing`).
 3. No `any`, no type assertions.
 
 Security problems go by email, not to an issue: see [SECURITY.md](SECURITY.md).

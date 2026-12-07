@@ -38,7 +38,9 @@ describe("buildersOf", () => {
 
   it("builds every symmetric preset's fixtures, and says why an asymmetric one has none", () => {
     expect([...buildersOf("stripe").keys()]).toEqual(["invoice.paid"]);
-    expect(buildersOf("supabase").get("public.orders.INSERT")?.().event).toBe("public.orders.INSERT");
+    expect(buildersOf("supabase").get("public.orders.INSERT")?.().event).toBe(
+      "public.orders.INSERT",
+    );
     expect(() => buildersOf("discord")).toThrow(
       "the CLI cannot build discord deliveries: only Discord interactions can sign them",
     );

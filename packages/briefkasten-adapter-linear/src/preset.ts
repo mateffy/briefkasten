@@ -16,8 +16,7 @@ export const linearPreset = definePreset({
   id: "linear",
   name: "Linear",
   category: "project",
-  description:
-    "Issues and agent sessions from a Linear workspace.",
+  description: "Issues and agent sessions from a Linear workspace.",
   verification:
     "Linear signs each delivery with HMAC-SHA256 of the body (`Linear-Signature`), keyed with the secret Linear shows you; `webhookTimestamp` must be within five minutes.",
   docs: "https://linear.app/developers/webhooks",

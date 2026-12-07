@@ -12,8 +12,7 @@ export const slackCommands = presetAdapter(
     id: "slack-commands",
     name: "Slack slash commands",
     category: "chat",
-    description:
-      "Slash commands from a Slack app.",
+    description: "Slash commands from a Slack app.",
     verification:
       "Slack signs each request with HMAC-SHA256 of `v0:<timestamp>:<body>` (`X-Slack-Signature`), keyed with the app's signing secret; the timestamp must be within five minutes.",
     docs: SLACK_DOCS,
@@ -47,7 +46,11 @@ export const slackCommands = presetAdapter(
           text: "shop production",
           trigger_id: "1796558400.acme.command",
         },
-        expect: { event: "command/deploy", target: "T0ACME:C0SHOP", dedupe: "1796558400.acme.command" },
+        expect: {
+          event: "command/deploy",
+          target: "T0ACME:C0SHOP",
+          dedupe: "1796558400.acme.command",
+        },
       },
     ],
     vectors: [
@@ -57,7 +60,8 @@ export const slackCommands = presetAdapter(
         headers: {
           "content-type": "application/x-www-form-urlencoded",
           "x-slack-request-timestamp": "1531420618",
-          "x-slack-signature": "v0=a2114d57b48eac39b9ad189dd8316235a7b4a8d21a10bd27519666489c69b503",
+          "x-slack-signature":
+            "v0=a2114d57b48eac39b9ad189dd8316235a7b4a8d21a10bd27519666489c69b503",
         },
         body: "token=xyzz0WbapA4vBCDEFasx0q6G&team_id=T1DC2JH3J&team_domain=testteamnow&channel_id=G8PSS9T3V&channel_name=foobar&user_id=U2CERLKJA&user_name=roadrunner&command=%2Fwebhook-collect&text=&response_url=https%3A%2F%2Fhooks.slack.com%2Fcommands%2FT1DC2JH3J%2F397700885554%2F96rGlfmibIGlgcZRskXaIFfN&trigger_id=398738663015.47445629121.803a0bc887a14d10d2c447fce8b6703c",
         now: 1_531_420_618_000,
