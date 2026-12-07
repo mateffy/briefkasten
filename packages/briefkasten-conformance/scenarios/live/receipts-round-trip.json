@@ -1,0 +1,116 @@
+{
+  "protocol": "1.1",
+  "name": "live/receipts-round-trip",
+  "about": "Mode one with receipts: a nack with retryIn, the gateway's retry, then done; the subscriber's status counts both.",
+  "transports": ["websocket", "sse"],
+  "live": true,
+  "gateway": {
+    "delivery": {
+      "mode": "one",
+      "strategy": {
+        "kind": "round-robin"
+      },
+      "prefetch": null,
+      "receipts": {
+        "timeoutSeconds": 5,
+        "attempts": 3,
+        "backoff": {
+          "kind": "fixed",
+          "initialSeconds": 1,
+          "maxSeconds": 60
+        },
+        "errors": true
+      }
+    }
+  },
+  "timeoutMs": 30000,
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "receipts": true
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ],
+        "onAttempt": {
+          "1": [
+            {
+              "nack": {
+                "retryIn": 1,
+                "error": {
+                  "message": "not yet"
+                }
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "connected": 1
+    },
+    {
+      "post": {
+        "event": "deploy.finished",
+        "target": "main"
+      },
+      "as": "a"
+    },
+    {
+      "api": {
+        "call": "delivery.status",
+        "input": {
+          "subscriber": "workers"
+        },
+        "untilMs": 10000,
+        "expect": {
+          "subscriber": "workers",
+          "delivery": {
+            "$any": true
+          },
+          "instances": {
+            "$any": true
+          },
+          "backlog": {
+            "$any": true
+          },
+          "parked": {
+            "$any": true
+          },
+          "retrying": 0,
+          "dead": 0,
+          "errorRate": {
+            "lastHour": {
+              "done": 1,
+              "failed": 1,
+              "rate": 0.5
+            },
+            "lastDay": {
+              "$any": true
+            }
+          }
+        }
+      }
+    }
+  ],
+  "observe": [
+    {
+      "event": "$id:a",
+      "attempt": 1
+    },
+    {
+      "event": "$id:a",
+      "attempt": 2
+    }
+  ]
+}

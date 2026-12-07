@@ -77,7 +77,7 @@ export interface UsageWindow {
 export function streamUrlOf(settings: GatewayState["settings"], tenant: string): string {
   const base = (settings.server.publicUrl ?? "").replace(/\/+$/, "");
   return MODES[settings.mode].tenants
-    ? `${base}/t/${encodeURIComponent(tenant)}/stream`
+    ? `${base}/t/${encodeURIComponent(tenant)}${STREAM_PATH}`
     : `${base}${STREAM_PATH}`;
 }
 

@@ -1,0 +1,68 @@
+{
+  "protocol": "1.0",
+  "name": "transport/forced-ws",
+  "about": "transport websocket never falls back: an upgrade that fails with an ok probe is an error, and the next attempt is a WebSocket again.",
+  "transports": ["websocket"],
+  "client": {
+    "options": {
+      "transport": "websocket",
+      "reconnectDelayMs": 100
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "refuseUpgrade": {}
+    },
+    {
+      "accept": {
+        "expect": {
+          "transport": "sse"
+        }
+      }
+    },
+    {
+      "accept": {
+        "expect": {
+          "transport": "websocket"
+        },
+        "after": {
+          "maxMs": 2500
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        }
+      }
+    },
+    {
+      "wait": 800
+    }
+  ],
+  "observe": [
+    {
+      "error": {
+        "final": false
+      }
+    },
+    {
+      "event": "evt_0001"
+    }
+  ]
+}

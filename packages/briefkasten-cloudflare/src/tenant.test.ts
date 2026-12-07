@@ -89,7 +89,7 @@ async function deliver(s: Setup): Promise<Response> {
 }
 
 function streamRequest(query = ""): Request {
-  return new Request(`https://inbox.example/t/acme/stream${query}`, {
+  return new Request(`https://inbox.example/t/acme/api/v1/stream${query}`, {
     headers: {
       authorization: `Bearer ${SUBSCRIBER_TOKEN}`,
       upgrade: "websocket",

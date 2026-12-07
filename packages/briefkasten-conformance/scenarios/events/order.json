@@ -1,0 +1,70 @@
+{
+  "protocol": "1.0",
+  "name": "events/order",
+  "about": "Without receipts, events are handled one at a time, in the order they came.",
+  "transports": ["websocket", "sse"],
+  "summary": {
+    "maxConcurrent": 1
+  },
+  "client": {
+    "options": {
+      "transport": "$transport"
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "sleep": 150
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {}
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0002"
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0003"
+        }
+      }
+    },
+    {
+      "wait": 1500
+    }
+  ],
+  "observe": [
+    {
+      "event": "evt_0001"
+    },
+    {
+      "event": "evt_0002"
+    },
+    {
+      "event": "evt_0003"
+    }
+  ]
+}

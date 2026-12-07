@@ -1,0 +1,72 @@
+{
+  "protocol": "1.0",
+  "name": "events/on-event",
+  "about": "onEvent is called after each handled event, once its handlers ended.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "onEvent": true
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "sleep": 50
+          },
+          {
+            "record": "handled"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {}
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0002"
+        }
+      }
+    },
+    {
+      "wait": 800
+    }
+  ],
+  "observe": [
+    {
+      "event": "evt_0001"
+    },
+    {
+      "record": "handled"
+    },
+    {
+      "onEvent": "evt_0001"
+    },
+    {
+      "event": "evt_0002"
+    },
+    {
+      "record": "handled"
+    },
+    {
+      "onEvent": "evt_0002"
+    }
+  ]
+}

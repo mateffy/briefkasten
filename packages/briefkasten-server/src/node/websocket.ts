@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { IncomingMessage } from "node:http";
+import { STATUS_CODES, type IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 
 /**
@@ -41,12 +41,17 @@ export function acceptKey(key: string): string {
   return createHash("sha1").update(`${key}${GUID}`).digest("base64");
 }
 
-/** Answers an upgrade request with a plain HTTP refusal and drops the connection. */
-export function rejectUpgrade(socket: Duplex, status: number, message: string): void {
-  const body = JSON.stringify({
-    error: { code: status === 401 ? "unauthorized" : "bad_request", message },
-  });
-  const reason = status === 401 ? "Unauthorized" : "Refused";
+/**
+ * Answers an upgrade request with a plain HTTP refusal, the API's error body
+ * (`{ error: { code, message } }`) with its status, and drops the connection.
+ */
+export function rejectUpgrade(
+  socket: Duplex,
+  status: number,
+  error: { readonly code: string; readonly message: string },
+): void {
+  const body = JSON.stringify({ error: { code: error.code, message: error.message } });
+  const reason = STATUS_CODES[status] ?? "Refused";
   socket.end(
     `HTTP/1.1 ${status} ${reason}\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(body)}\r\nconnection: close\r\n\r\n${body}`,
   );

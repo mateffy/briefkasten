@@ -1,0 +1,50 @@
+{
+  "protocol": "1.0",
+  "name": "connect/base-url",
+  "about": "The stream is <url>/api/v1/stream with the URL's trailing slashes trimmed.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "url": "$url///"
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {
+        "expect": {
+          "path": "/api/v1/stream"
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        }
+      }
+    },
+    {
+      "wait": 800
+    }
+  ],
+  "observe": [
+    {
+      "event": "evt_0001"
+    }
+  ]
+}

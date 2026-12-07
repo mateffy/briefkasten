@@ -430,7 +430,7 @@ describe("a subscriber with delivery receipts", () => {
       ],
     });
     const response = await hosted.gateway.publicFetch(
-      new Request("https://hooks.example.com/t/t_acme/stream/receipts", {
+      new Request("https://hooks.example.com/t/t_acme/api/v1/stream/receipts", {
         method: "POST",
         headers: { authorization: "Bearer acme-sub" },
         body: JSON.stringify({
@@ -473,7 +473,7 @@ describe("a subscriber with delivery receipts", () => {
       ],
     });
     const opening = await hosted.gateway.openStream(
-      new Request("http://gateway.test/t/t_acme/stream?receipts=1", {
+      new Request("http://gateway.test/t/t_acme/api/v1/stream?receipts=1", {
         headers: { authorization: "Bearer acme-sub" },
       }),
     );

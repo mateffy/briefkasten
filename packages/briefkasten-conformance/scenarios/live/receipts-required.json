@@ -1,0 +1,59 @@
+{
+  "protocol": "1.1",
+  "name": "live/receipts-required",
+  "about": "A subscriber with receipts refuses a client that does not declare them: the client ends with receipts_required.",
+  "transports": ["websocket", "sse"],
+  "live": true,
+  "gateway": {
+    "delivery": {
+      "mode": "one",
+      "strategy": {
+        "kind": "round-robin"
+      },
+      "prefetch": null,
+      "receipts": {
+        "timeoutSeconds": 5,
+        "attempts": 3,
+        "backoff": {
+          "kind": "fixed",
+          "initialSeconds": 1,
+          "maxSeconds": 60
+        },
+        "errors": true
+      }
+    }
+  },
+  "timeoutMs": 30000,
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "reconnectDelayMs": 100
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "final": true
+    }
+  },
+  "script": [
+    {
+      "wait": 1500
+    }
+  ],
+  "observe": [
+    {
+      "error": {
+        "code": "receipts_required",
+        "final": true
+      }
+    }
+  ]
+}

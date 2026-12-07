@@ -1,0 +1,50 @@
+{
+  "protocol": "1.0",
+  "name": "connect/tenant-base",
+  "about": "A base URL with a path (a multi gateway's tenant, /t/acme) keeps it: the stream is <base>/api/v1/stream, where a multi gateway serves it.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "url": "$url/t/acme/"
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {
+        "expect": {
+          "path": "/t/acme/api/v1/stream"
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        }
+      }
+    },
+    {
+      "wait": 800
+    }
+  ],
+  "observe": [
+    {
+      "event": "evt_0001"
+    }
+  ]
+}

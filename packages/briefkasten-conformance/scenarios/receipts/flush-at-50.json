@@ -1,0 +1,83 @@
+{
+  "protocol": "1.1",
+  "name": "receipts/flush-at-50",
+  "about": "Fifty outcomes are sent at once, without waiting for the second.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "receipts": true
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {
+        "expect": {
+          "query": {
+            "receipts": "1"
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "hello",
+        "instance": "i_conformance01",
+        "subscriber": "workers",
+        "mode": "one",
+        "receipts": {
+          "timeoutMs": 60000,
+          "errors": true,
+          "retryMs": 10000
+        },
+        "prefetch": null
+      }
+    },
+    {
+      "repeat": {
+        "times": 50,
+        "steps": [
+          {
+            "send": {
+              "type": "event",
+              "event": {
+                "$event": "evt_0001",
+                "id": "evt_r{n}"
+              },
+              "delivery": {
+                "id": "dl_{n}",
+                "attempt": 1,
+                "leaseMs": 60000
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "receive": {
+        "type": "receipts",
+        "receipts": {
+          "$len": 50
+        }
+      },
+      "within": [0, 800]
+    }
+  ],
+  "observe": {
+    "$len": 50
+  }
+}

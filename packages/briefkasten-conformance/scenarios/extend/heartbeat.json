@@ -1,0 +1,106 @@
+{
+  "protocol": "1.1",
+  "name": "extend/heartbeat",
+  "about": "A job that runs past half the timeout keeps its lease: an extend after half the timeout, then every half timeout, each sent at once; then its receipt.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "receipts": true
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "sleep": 1600
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {
+        "expect": {
+          "query": {
+            "receipts": "1"
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "hello",
+        "instance": "i_conformance01",
+        "subscriber": "workers",
+        "mode": "one",
+        "receipts": {
+          "timeoutMs": 1200,
+          "errors": true,
+          "retryMs": 10000
+        },
+        "prefetch": null
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        },
+        "delivery": {
+          "id": "dl_1",
+          "attempt": 1,
+          "leaseMs": 1200
+        }
+      }
+    },
+    {
+      "receive": {
+        "type": "extend",
+        "deliveries": [
+          {
+            "delivery": "dl_1"
+          }
+        ]
+      },
+      "within": [500, 1400]
+    },
+    {
+      "receive": {
+        "type": "extend",
+        "deliveries": [
+          {
+            "delivery": "dl_1"
+          }
+        ]
+      },
+      "within": [400, 1400]
+    },
+    {
+      "receive": {
+        "type": "receipts",
+        "receipts": [
+          {
+            "delivery": "dl_1",
+            "outcome": "done",
+            "durationMs": {
+              "$range": [1550, 3000]
+            }
+          }
+        ]
+      },
+      "within": [1100, 3500]
+    }
+  ],
+  "observe": [
+    {
+      "event": "evt_0001",
+      "attempt": 1
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "protocol": "1.0",
+  "name": "transport/default-inbox",
+  "about": "connect() without a transport opens a WebSocket (auto).",
+  "transports": ["websocket"],
+  "client": {
+    "options": {},
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {
+        "expect": {
+          "transport": "websocket"
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        }
+      }
+    },
+    {
+      "wait": 800
+    }
+  ],
+  "observe": [
+    {
+      "event": "evt_0001"
+    }
+  ]
+}

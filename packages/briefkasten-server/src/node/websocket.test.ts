@@ -36,11 +36,11 @@ async function serve(): Promise<Running> {
   const server = createServer();
   server.on("upgrade", (request, socket, head) => {
     if (request.url === "/refuse") {
-      rejectUpgrade(socket, 401, "no token");
+      rejectUpgrade(socket, 401, { code: "unauthorized", message: "no token" });
       return;
     }
     if (request.url === "/teapot") {
-      rejectUpgrade(socket, 400, "bad");
+      rejectUpgrade(socket, 599, { code: "tenant_suspended", message: "bad" });
       return;
     }
     const offered = request.headers["sec-websocket-protocol"] ?? "";
@@ -247,10 +247,10 @@ describe("acceptWebSocket", () => {
     const server = await serve();
     const refused = await rawClient(server.port, "/refuse");
     expect(refused.response).toContain("HTTP/1.1 401 Unauthorized");
-    expect(refused.bytes().toString()).toContain("no token");
+    expect(refused.bytes().toString()).toContain('{"error":{"code":"unauthorized","message":"no token"}}');
     const bad = await rawClient(server.port, "/teapot");
-    expect(bad.response).toContain("HTTP/1.1 400 Refused");
-    expect(bad.bytes().toString()).toContain("bad_request");
+    expect(bad.response).toContain("HTTP/1.1 599 Refused");
+    expect(bad.bytes().toString()).toContain('"code":"tenant_suspended"');
   });
 
   it("ends a peer whose connection fails", async () => {

@@ -1,0 +1,44 @@
+{
+  "protocol": "1.0",
+  "name": "final/forbidden",
+  "about": "A 403 ends the client with forbidden.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "reconnectDelayMs": 100
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "final": true
+    }
+  },
+  "script": [
+    {
+      "refuse": {
+        "status": 403,
+        "code": "forbidden"
+      }
+    },
+    {
+      "silence": 1500
+    }
+  ],
+  "observe": [
+    {
+      "error": {
+        "code": "forbidden",
+        "final": true
+      }
+    }
+  ]
+}

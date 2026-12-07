@@ -1,0 +1,95 @@
+{
+  "protocol": "1.0",
+  "name": "resume/close",
+  "about": "The gateway closes the connection (a WebSocket close 1000, the end of the SSE body): the client reconnects and resumes after the last event.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "reconnectDelayMs": 200
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {}
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0002"
+        }
+      }
+    },
+    {
+      "wait": 200
+    },
+    {
+      "close": {}
+    },
+    {
+      "accept": {
+        "expect": {
+          "websocket": {
+            "query": {
+              "since": "evt_0002"
+            }
+          },
+          "sse": {
+            "query": {},
+            "headers": {
+              "last-event-id": "evt_0002"
+            }
+          }
+        },
+        "after": {
+          "minMs": 90,
+          "maxMs": 1500
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0003"
+        }
+      }
+    },
+    {
+      "wait": 800
+    }
+  ],
+  "observe": [
+    {
+      "event": "evt_0001"
+    },
+    {
+      "event": "evt_0002"
+    },
+    {
+      "event": "evt_0003"
+    }
+  ]
+}

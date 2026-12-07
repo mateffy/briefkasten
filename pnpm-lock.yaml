@@ -282,6 +282,37 @@ importers:
         specifier: 4.170.0
         version: 4.170.0(@types/node@22.20.7)(vitest@4.1.12)
 
+  packages/briefkasten-conformance:
+    dependencies:
+      '@briefkasten/presets':
+        specifier: workspace:*
+        version: link:../briefkasten-presets
+      '@briefkasten/server':
+        specifier: workspace:*
+        version: link:../briefkasten-server
+      briefkasten:
+        specifier: workspace:*
+        version: link:../briefkasten
+      zod:
+        specifier: ^4.4.3
+        version: 4.6.7
+    devDependencies:
+      '@briefkasten/testing':
+        specifier: workspace:*
+        version: link:../briefkasten-testing
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.7
+      tsdown:
+        specifier: ^0.22.3
+        version: 0.22.14(typescript@5.9.3)
+      typescript:
+        specifier: ^5.8.0
+        version: 5.9.3
+      vitest:
+        specifier: ^4.0.0
+        version: 4.1.12(@types/node@22.20.7)(@vitest/coverage-v8@4.1.11)(vite@8.4.1(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0))
+
   packages/briefkasten-presets:
     dependencies:
       '@briefkasten/adapter-generic':

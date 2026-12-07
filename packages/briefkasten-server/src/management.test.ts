@@ -840,7 +840,7 @@ describe("tokens", () => {
     expect(made).toMatchObject({
       project: null,
       filters: [],
-      streamUrl: "https://hooks.example.com/t/t_acme/stream",
+      streamUrl: "https://hooks.example.com/t/t_acme/api/v1/stream",
     });
     await expect(
       hosted.gateway.call("tokens.create", { kind: "subscriber", name: "more" }, ACME),
@@ -854,7 +854,7 @@ describe("tokens", () => {
     expect(
       await bare.gateway.call("tokens.create", { kind: "subscriber", name: "l" }, ACME),
     ).toMatchObject({
-      streamUrl: "/t/t_acme/stream",
+      streamUrl: "/t/t_acme/api/v1/stream",
     });
   });
 });
@@ -1160,7 +1160,7 @@ describe("tenants", () => {
       await hook(hosted, "/t/t_acme/hooks/shop/github", { event: "ping", target });
     }
     const opening = await hosted.gateway.openStream(
-      new Request("https://hooks.example.com/t/t_acme/stream", {
+      new Request("https://hooks.example.com/t/t_acme/api/v1/stream", {
         headers: { authorization: "Bearer acme-sub" },
       }),
     );

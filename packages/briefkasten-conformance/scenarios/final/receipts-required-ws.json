@@ -1,0 +1,46 @@
+{
+  "protocol": "1.1",
+  "name": "final/receipts-required-ws",
+  "about": "A WebSocket closed with 4400 (refused while it opened) ends the client with receipts_required.",
+  "transports": ["websocket"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "reconnectDelayMs": 100
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "final": true
+    }
+  },
+  "script": [
+    {
+      "accept": {}
+    },
+    {
+      "close": {
+        "code": 4400
+      }
+    },
+    {
+      "silence": 1500
+    }
+  ],
+  "observe": [
+    {
+      "error": {
+        "code": "receipts_required",
+        "final": true
+      }
+    }
+  ]
+}

@@ -115,10 +115,12 @@ describe("the outbox", () => {
   });
 
   it("keeps a batch whose send failed for the next connection", async () => {
-    const outbox = new Outbox(fakeClock());
+    const told: unknown[] = [];
+    const outbox = new Outbox(fakeClock(), (error) => told.push(error));
     await outbox.attach(() => Promise.reject(new Error("closed")));
     await outbox.receipt({ delivery: "dl_1", outcome: "done", durationMs: 1 }, true);
     expect(outbox.pending()).toBe(1);
+    expect(told).toEqual([new Error("closed")]);
     await outbox.extend({ delivery: "dl_1" });
     await outbox.attach((message) =>
       message.type === "extend" ? Promise.reject(new Error("closed")) : Promise.resolve(),
@@ -126,6 +128,10 @@ describe("the outbox", () => {
     expect(outbox.pending()).toBe(0);
     outbox.detach();
     await outbox.flush();
+    const untold = new Outbox(fakeClock());
+    await untold.attach(() => Promise.reject(new Error("closed")));
+    await untold.receipt({ delivery: "dl_2", outcome: "done", durationMs: 1 }, true);
+    expect(untold.pending()).toBe(1);
   });
 
   it("runs on the system clock", async () => {

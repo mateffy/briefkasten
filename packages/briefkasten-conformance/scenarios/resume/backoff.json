@@ -1,0 +1,120 @@
+{
+  "protocol": "1.0",
+  "name": "resume/backoff",
+  "about": "Refused attempts wait the reconnect delay, doubled after each failure, each wait a random time from half of it to all of it; a successful open resets it.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "reconnectDelayMs": 400
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "refuse": {
+        "status": 503,
+        "code": "unavailable"
+      }
+    },
+    {
+      "refuse": {
+        "status": 503,
+        "code": "unavailable",
+        "after": {
+          "minMs": 190,
+          "maxMs": 1200
+        }
+      }
+    },
+    {
+      "refuse": {
+        "status": 503,
+        "code": "unavailable",
+        "after": {
+          "minMs": 390,
+          "maxMs": 1700
+        }
+      }
+    },
+    {
+      "accept": {
+        "after": {
+          "minMs": 790,
+          "maxMs": 2800
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        }
+      }
+    },
+    {
+      "wait": 100
+    },
+    {
+      "drop": true
+    },
+    {
+      "accept": {
+        "after": {
+          "minMs": 190,
+          "maxMs": 1200
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0002"
+        }
+      }
+    },
+    {
+      "wait": 800
+    }
+  ],
+  "observe": [
+    {
+      "error": {
+        "code": "unavailable",
+        "final": false
+      }
+    },
+    {
+      "error": {
+        "code": "unavailable",
+        "final": false
+      }
+    },
+    {
+      "error": {
+        "code": "unavailable",
+        "final": false
+      }
+    },
+    {
+      "event": "evt_0001"
+    },
+    {
+      "event": "evt_0002"
+    }
+  ]
+}

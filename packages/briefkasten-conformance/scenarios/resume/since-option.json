@@ -1,0 +1,60 @@
+{
+  "protocol": "1.0",
+  "name": "resume/since-option",
+  "about": "The since option is where the first connection resumes.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "since": "evt_0100"
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {
+        "expect": {
+          "websocket": {
+            "query": {
+              "since": "evt_0100"
+            }
+          },
+          "sse": {
+            "query": {},
+            "headers": {
+              "last-event-id": "evt_0100"
+            }
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        }
+      }
+    },
+    {
+      "wait": 800
+    }
+  ],
+  "observe": [
+    {
+      "event": "evt_0001"
+    }
+  ]
+}

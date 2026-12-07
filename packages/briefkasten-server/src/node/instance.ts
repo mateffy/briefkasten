@@ -3,6 +3,7 @@ import {
   WS_CLOSE,
   WS_PING,
   WS_PONG,
+  apiErrorOf,
   configPath,
   encodeWs,
   messageOf,
@@ -235,7 +236,11 @@ async function stream(
 ): Promise<void> {
   const opening = await gateway.openStream(toRequest(message));
   if (opening.kind === "refused") {
-    rejectUpgrade(socket, opening.response.status, await opening.response.text());
+    const status = opening.response.status;
+    // The gateway's refusals are its error body: `{ error: { code, message } }`.
+    const body: unknown = await opening.response.json();
+    const refusal = apiErrorOf(status, body);
+    rejectUpgrade(socket, status, { code: refusal.code, message: refusal.message });
     return;
   }
   const { session } = opening;
@@ -249,7 +254,7 @@ async function stream(
     );
   } catch (error) {
     session.close();
-    rejectUpgrade(socket, 400, messageOf(error));
+    rejectUpgrade(socket, 400, { code: "bad_request", message: messageOf(error) });
     return;
   }
   peer.onMessage((text) => {
@@ -320,7 +325,7 @@ export async function serveInstance(options: ServeOptions): Promise<RunningInsta
       webhooks = await serveNode(gateway.publicFetch, {
         port: webhookPort,
         ...(webhookHost === undefined ? {} : { hostname: webhookHost }),
-        // A multi instance's subscribers connect out to the public listener (`/t/<tenant>/stream`).
+        // A multi instance's subscribers connect out to the public listener (`/t/<tenant>/api/v1/stream`).
         ...(settings.mode === "multi" ? { upgrade: upgradeHandler(gateway, log) } : {}),
       });
     } catch (error) {

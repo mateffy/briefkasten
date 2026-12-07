@@ -1,0 +1,123 @@
+{
+  "protocol": "1.1",
+  "name": "live/dead-letter",
+  "about": "An event whose attempts run out is a dead letter, with its last error.",
+  "transports": ["websocket", "sse"],
+  "live": true,
+  "gateway": {
+    "delivery": {
+      "mode": "one",
+      "strategy": {
+        "kind": "round-robin"
+      },
+      "prefetch": null,
+      "receipts": {
+        "timeoutSeconds": 5,
+        "attempts": 2,
+        "backoff": {
+          "kind": "fixed",
+          "initialSeconds": 0,
+          "maxSeconds": 60
+        },
+        "errors": true
+      }
+    }
+  },
+  "timeoutMs": 30000,
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "receipts": true
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "throw": {
+              "message": "always",
+              "type": "Broken"
+            }
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "connected": 1
+    },
+    {
+      "post": {
+        "event": "deploy.finished",
+        "target": "main"
+      },
+      "as": "a"
+    },
+    {
+      "api": {
+        "call": "deadLetters.list",
+        "input": {
+          "subscriber": "workers"
+        },
+        "untilMs": 10000,
+        "expect": {
+          "next": null,
+          "deadLetters": {
+            "$len": 1,
+            "$head": [
+              {
+                "subscriber": "workers",
+                "id": "$id:a",
+                "delivery": {
+                  "$any": true
+                },
+                "instance": {
+                  "$any": true
+                },
+                "attempts": 2,
+                "lastError": {
+                  "message": "always",
+                  "type": "Broken",
+                  "stack": {
+                    "$any": true
+                  }
+                },
+                "diedAt": {
+                  "$any": true
+                },
+                "key": null,
+                "event": {
+                  "$any": true
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "observe": [
+    {
+      "event": "$id:a",
+      "attempt": 1
+    },
+    {
+      "error": {
+        "final": false
+      }
+    },
+    {
+      "event": "$id:a",
+      "attempt": 2
+    },
+    {
+      "error": {
+        "final": false
+      }
+    }
+  ]
+}

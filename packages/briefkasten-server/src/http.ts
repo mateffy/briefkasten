@@ -85,8 +85,11 @@ export const ROUTES: readonly Compiled[] = Object.keys(API)
   .map(compile)
   .toSorted((a, b) => a.names.length - b.names.length);
 
-/** Where a `multi` instance's subscribers connect out: `/t/<tenant>/stream`. */
-export const TENANT_STREAM = /^\/t\/([^/]+)\/stream$/;
+/**
+ * Where a `multi` instance's subscribers connect out: `/t/<tenant>/api/v1/stream`, the stream
+ * below the tenant's base URL, as a client builds it from `<base>/t/<tenant>`.
+ */
+export const TENANT_STREAM = /^\/t\/([^/]+)\/api\/v1\/stream$/;
 
 /** The tenant a request names in the `Briefkasten-Tenant` header, if any. */
 export function namedTenant(request: Request): string | undefined {

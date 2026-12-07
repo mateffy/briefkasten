@@ -274,7 +274,7 @@ inbox.on("github:pull_request.opened", async (event) => {
 inbox.on("error", (error) => console.warn(error));
 ```
 
-`connect` opens a WebSocket at once (SSE if no WebSocket opens) and keeps it open. After a drop it reconnects with backoff and resumes after the last event it handled. To resume after a restart of your process too, store the last id with `onEvent` and pass it back as `since`. A refused token, or a tenant that is suspended or deleted, ends the connection with a `BriefkastenError` (`unauthorized`, `tenant_suspended`, `not_found`), which the `error` handlers receive. `await inbox.close()` stops it: it takes no more events, lets the running handlers finish (at most `drainMs`, 10 s by default), sends their receipts, then closes the connection.
+`connect` opens a WebSocket at once (SSE if no WebSocket opens) and keeps it open. After a drop it reconnects with backoff and resumes after the last event it handled. To resume after a restart of your process too, store the last id with `onEvent` and pass it back as `since`. A refused token, or a tenant that is suspended or deleted, ends the connection with a `BriefkastenError` (`unauthorized`, `tenant_suspended`, `not_found`), which the `error` handlers receive; `inbox.closed` resolves with it (with nothing after `close()`). On a multi-tenant gateway the URL is the tenant's base (`https://gateway.example/t/acme`): every stream is `<url>/api/v1/stream`. `await inbox.close()` stops it: it takes no more events, lets the running handlers finish (at most `drainMs`, 10 s by default), sends their receipts, then closes the connection.
 
 The type parameter maps each source's name to its adapter's event table, so `event.body` is typed by the event's name.
 

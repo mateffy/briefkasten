@@ -284,7 +284,7 @@ describe("streamItems over a WebSocket", () => {
     let opens = 0;
     const items = await take(
       {
-        url: "https://gw/t/acme/stream?project=p",
+        url: "https://gw/t/acme/api/v1/stream?project=p",
         token: "tok",
         transport: "websocket",
         connect,
@@ -298,8 +298,8 @@ describe("streamItems over a WebSocket", () => {
     expect(ids(items)).toEqual(["e1", "gap:e1", "e2"]);
     expect(opens).toBe(2);
     expect(opened).toEqual([
-      ["wss://gw/t/acme/stream?project=p", ["briefkasten.v1", "bearer.tok"]],
-      ["wss://gw/t/acme/stream?project=p&since=e1", ["briefkasten.v1", "bearer.tok"]],
+      ["wss://gw/t/acme/api/v1/stream?project=p", ["briefkasten.v1", "bearer.tok"]],
+      ["wss://gw/t/acme/api/v1/stream?project=p&since=e1", ["briefkasten.v1", "bearer.tok"]],
     ]);
   });
 
@@ -622,7 +622,7 @@ describe("streamItems with delivery receipts", () => {
     const sends: ((message: ClientMessage) => Promise<void>)[] = [];
     await take(
       {
-        url: "http://gw/t/acme/stream?project=x",
+        url: "http://gw/t/acme/api/v1/stream?project=x",
         receipts: true,
         fetch: gateway,
         onSender: (send) => {
@@ -635,7 +635,7 @@ describe("streamItems with delivery receipts", () => {
     );
     await take(
       {
-        url: "http://gw/t/acme/stream",
+        url: "http://gw/t/acme/api/v1/stream",
         receipts: true,
         instance: "mine",
         fetch: gateway,
@@ -654,8 +654,8 @@ describe("streamItems with delivery receipts", () => {
     await sends[0]?.(receipts);
     await expect(sends[1]?.(receipts)).rejects.toThrow(BriefkastenError);
     expect(posted.map((request) => request.url)).toEqual([
-      "http://gw/t/acme/stream/receipts",
-      "http://gw/t/acme/stream/receipts",
+      "http://gw/t/acme/api/v1/stream/receipts",
+      "http://gw/t/acme/api/v1/stream/receipts",
     ]);
     expect(await posted[0]?.json()).toEqual({ instance: "i_named", messages: [receipts] });
     expect(await posted[1]?.json()).toMatchObject({ instance: "mine" });

@@ -1,0 +1,46 @@
+{
+  "protocol": "1.0",
+  "name": "final/deleted",
+  "about": "A WebSocket closed with 4404 (the tenant was deleted) ends the client with not_found.",
+  "transports": ["websocket"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "reconnectDelayMs": 100
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "final": true
+    }
+  },
+  "script": [
+    {
+      "accept": {}
+    },
+    {
+      "close": {
+        "code": 4404
+      }
+    },
+    {
+      "silence": 1500
+    }
+  ],
+  "observe": [
+    {
+      "error": {
+        "code": "not_found",
+        "final": true
+      }
+    }
+  ]
+}

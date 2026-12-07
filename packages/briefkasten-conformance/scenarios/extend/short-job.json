@@ -1,0 +1,84 @@
+{
+  "protocol": "1.1",
+  "name": "extend/short-job",
+  "about": "A job shorter than half the timeout sends no extend at all.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "receipts": true
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "sleep": 300
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {
+        "expect": {
+          "query": {
+            "receipts": "1"
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "hello",
+        "instance": "i_conformance01",
+        "subscriber": "workers",
+        "mode": "one",
+        "receipts": {
+          "timeoutMs": 1200,
+          "errors": true,
+          "retryMs": 10000
+        },
+        "prefetch": null
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        },
+        "delivery": {
+          "id": "dl_1",
+          "attempt": 1,
+          "leaseMs": 1200
+        }
+      }
+    },
+    {
+      "receive": {
+        "type": "receipts",
+        "receipts": [
+          {
+            "delivery": "dl_1",
+            "outcome": "done",
+            "durationMs": {
+              "$range": [250, 1500]
+            }
+          }
+        ]
+      },
+      "within": [1150, 3300]
+    }
+  ],
+  "observe": [
+    {
+      "event": "evt_0001",
+      "attempt": 1
+    }
+  ]
+}

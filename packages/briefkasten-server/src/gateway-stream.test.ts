@@ -39,7 +39,7 @@ describe("opening the stream", () => {
     const refused = await open(new Request("http://gw/api/v1/stream"));
     expect(refused.kind === "refused" ? refused.response.status : 0).toBe(401);
     const nobody = await open(
-      new Request("http://gw/t/nobody/stream", { headers: { authorization: "Bearer x" } }),
+      new Request("http://gw/t/nobody/api/v1/stream", { headers: { authorization: "Bearer x" } }),
     );
     expect(nobody.kind === "refused" ? nobody.response.status : 0).toBe(404);
   });

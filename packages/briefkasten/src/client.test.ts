@@ -332,6 +332,39 @@ describe("createBriefkastenClient with receipts", () => {
     ]);
   });
 
+  it("refuses an instance id the gateway would refuse, before it connects", () => {
+    expect(() => createBriefkastenClient({ url: "https://gw", instance: "a b" })).toThrow(
+      expect.objectContaining({ code: "bad_request" }),
+    );
+  });
+
+  it("tells onError when a receipt cannot be sent; it stays owed", async () => {
+    const errors: unknown[] = [];
+    const client = createBriefkastenClient({
+      url: "https://gw",
+      token: "t",
+      transport: "websocket",
+      receipts: true,
+      onError: (error) => errors.push(error),
+      connect: () =>
+        Promise.resolve({
+          send: () => {
+            throw new Error("refused");
+          },
+          close: () => undefined,
+          messages: (async function* () {
+            yield encodeWs({ kind: "event", event: event("e1"), delivery: deliveryInfo("dl_1") });
+          })(),
+          closeCode: () => undefined,
+        }),
+    });
+    for await (const delivered of client.listen()) {
+      delivered.ack();
+      break;
+    }
+    expect(errors).toEqual([new Error("refused")]);
+  });
+
   it("tells a running delivery to stop once the caller closed and the drain time ran out", async () => {
     const stop = new AbortController();
     const connect = (): Promise<StreamSocket> => {

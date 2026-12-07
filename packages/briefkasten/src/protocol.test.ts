@@ -10,6 +10,8 @@ import {
   type StreamItem,
   InstanceId,
   MAX_ERROR_BYTES,
+  PROTOCOL_VERSION,
+  WS_PROTOCOL,
   decodeClientMessage,
   encodeClientMessage,
   trimError,
@@ -191,5 +193,12 @@ describe("delivery messages", () => {
     expect(trimError({ message: "x", stack: "" }).stack).toBeUndefined();
     expect(truncateBytes("äää", 3)).toBe("ä");
     expect(truncateBytes("abc", 5)).toBe("abc");
+  });
+});
+
+describe("PROTOCOL_VERSION", () => {
+  it("is a major.minor whose major is the WebSocket subprotocol's", () => {
+    expect(PROTOCOL_VERSION).toMatch(/^\d+\.\d+$/);
+    expect(`briefkasten.v${PROTOCOL_VERSION.split(".")[0]}`).toBe(WS_PROTOCOL);
   });
 });

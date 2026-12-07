@@ -1,0 +1,46 @@
+{
+  "protocol": "1.0",
+  "name": "final/suspended-close",
+  "about": "A WebSocket closed with 4403 (the tenant was suspended) ends the client with tenant_suspended.",
+  "transports": ["websocket"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "reconnectDelayMs": 100
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "final": true
+    }
+  },
+  "script": [
+    {
+      "accept": {}
+    },
+    {
+      "close": {
+        "code": 4403
+      }
+    },
+    {
+      "silence": 1500
+    }
+  ],
+  "observe": [
+    {
+      "error": {
+        "code": "tenant_suspended",
+        "final": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "protocol": "1.0",
+  "name": "transport/auto-ws",
+  "about": "transport auto opens a WebSocket.",
+  "transports": ["websocket"],
+  "client": {
+    "options": {
+      "transport": "auto"
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {
+        "expect": {
+          "transport": "websocket"
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        }
+      }
+    },
+    {
+      "wait": 800
+    }
+  ],
+  "observe": [
+    {
+      "event": "evt_0001"
+    }
+  ]
+}

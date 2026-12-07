@@ -1,0 +1,60 @@
+{
+  "protocol": "1.1",
+  "name": "connect/no-hello",
+  "about": "A subscriber in mode all without receipts gets no hello and no deliveries: the client sends nothing back, not even a receipt.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport"
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {
+        "expect": {
+          "query": {}
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0002"
+        }
+      }
+    },
+    {
+      "silence": 1500
+    }
+  ],
+  "observe": [
+    {
+      "event": "evt_0001"
+    },
+    {
+      "event": "evt_0002"
+    }
+  ]
+}

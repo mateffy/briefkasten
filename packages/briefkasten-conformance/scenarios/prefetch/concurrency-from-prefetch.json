@@ -1,0 +1,81 @@
+{
+  "protocol": "1.1",
+  "name": "prefetch/concurrency-from-prefetch",
+  "about": "With receipts and no concurrency, the prefetch is how many events run at once.",
+  "transports": ["websocket", "sse"],
+  "summary": {
+    "maxConcurrent": 3
+  },
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "receipts": true,
+      "prefetch": 3
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "sleep": 150
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {}
+    },
+    {
+      "send": {
+        "type": "hello",
+        "instance": "i_conformance01",
+        "subscriber": "workers",
+        "mode": "one",
+        "receipts": {
+          "timeoutMs": 60000,
+          "errors": true,
+          "retryMs": 10000
+        },
+        "prefetch": null
+      }
+    },
+    {
+      "repeat": {
+        "times": 5,
+        "steps": [
+          {
+            "send": {
+              "type": "event",
+              "event": {
+                "$event": "evt_0001",
+                "id": "evt_r{n}"
+              },
+              "delivery": {
+                "id": "dl_{n}",
+                "attempt": 1,
+                "leaseMs": 60000
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "receive": {
+        "type": "receipts",
+        "receipts": {
+          "$len": 5
+        }
+      },
+      "within": [1000, 4000]
+    }
+  ],
+  "observe": {
+    "$len": 5
+  }
+}

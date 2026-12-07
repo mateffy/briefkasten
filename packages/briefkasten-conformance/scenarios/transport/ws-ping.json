@@ -1,0 +1,36 @@
+{
+  "protocol": "1.1",
+  "name": "transport/ws-ping",
+  "about": "A WebSocket says the text ping every pingMs (30 seconds by default), and never sends a ping frame.",
+  "transports": ["websocket"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "pingMs": 300
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {}
+    },
+    {
+      "pinged": {
+        "within": [250, 2500]
+      }
+    }
+  ],
+  "observe": []
+}

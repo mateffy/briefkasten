@@ -100,7 +100,7 @@ describe("the Worker", () => {
   });
 
   it("hands a signed GitHub delivery to a WebSocket subscriber, and resumes after a reconnect", async () => {
-    const subscriber = await subscribe(`${worker.url}/t/acme/stream`, SUBSCRIBER_TOKEN);
+    const subscriber = await subscribe(`${worker.url}/t/acme/api/v1/stream`, SUBSCRIBER_TOKEN);
     const delivered = await deliver("acme");
     expect(delivered.status).toBeLessThan(300);
     const [first] = await subscriber.received(1);
@@ -113,7 +113,7 @@ describe("the Worker", () => {
 
     expect((await deliver("acme")).status).toBeLessThan(300);
     const since = wire(first).event.id;
-    const resumed = await subscribe(`${worker.url}/t/acme/stream?since=${since}`, SUBSCRIBER_TOKEN);
+    const resumed = await subscribe(`${worker.url}/t/acme/api/v1/stream?since=${since}`, SUBSCRIBER_TOKEN);
     const [second] = await resumed.received(1);
     expect(wire(second).event.id > since).toBe(true);
     resumed.close();
@@ -170,13 +170,13 @@ describe("the Worker", () => {
   });
 
   it("refuses everything of a suspended tenant and closes its open streams", async () => {
-    const subscriber = await subscribe(`${worker.url}/t/acme/stream`, SUBSCRIBER_TOKEN);
+    const subscriber = await subscribe(`${worker.url}/t/acme/api/v1/stream`, SUBSCRIBER_TOKEN);
     expect((await push(await desiredConfig("acme", 3, { status: "suspended" }))).status).toBe(200);
     expect(await subscriber.closed).toMatchObject({ code: 4403 });
     const hook = await deliver("acme");
     expect(hook.status).toBe(403);
     expect(await hook.json()).toMatchObject({ error: { code: "tenant_suspended" } });
-    const stream = await fetch(`${worker.url}/t/acme/stream`, {
+    const stream = await fetch(`${worker.url}/t/acme/api/v1/stream`, {
       headers: { authorization: `Bearer ${SUBSCRIBER_TOKEN}`, accept: "text/event-stream" },
     });
     expect(stream.status).toBe(403);

@@ -1,0 +1,39 @@
+{
+  "protocol": "1.0",
+  "name": "transport/default-stream",
+  "about": "The low-level stream without a transport reads SSE.",
+  "transports": ["sse"],
+  "client": {
+    "api": "stream",
+    "options": {},
+    "handlers": [],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {
+        "expect": {
+          "transport": "sse"
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        }
+      }
+    },
+    {
+      "wait": 800
+    }
+  ],
+  "observe": [
+    {
+      "event": "evt_0001"
+    }
+  ]
+}

@@ -1,0 +1,93 @@
+{
+  "protocol": "1.0",
+  "name": "transport/auto-fallback",
+  "about": "transport auto: an upgrade answered with plain HTTP, a probe the gateway answers 200, then SSE for good, also after a later drop.",
+  "transports": ["websocket"],
+  "client": {
+    "options": {
+      "transport": "auto",
+      "reconnectDelayMs": 100
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "refuseUpgrade": {}
+    },
+    {
+      "accept": {
+        "expect": {
+          "transport": "sse"
+        }
+      }
+    },
+    {
+      "accept": {
+        "expect": {
+          "transport": "sse"
+        },
+        "after": {
+          "maxMs": 2500
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        }
+      }
+    },
+    {
+      "wait": 200
+    },
+    {
+      "drop": true
+    },
+    {
+      "accept": {
+        "expect": {
+          "transport": "sse",
+          "headers": {
+            "last-event-id": "evt_0001"
+          }
+        },
+        "after": {
+          "maxMs": 2500
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0002"
+        }
+      }
+    },
+    {
+      "wait": 800
+    }
+  ],
+  "observe": [
+    {
+      "event": "evt_0001"
+    },
+    {
+      "event": "evt_0002"
+    }
+  ]
+}

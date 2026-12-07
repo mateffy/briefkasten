@@ -1,5 +1,6 @@
 import { addressPattern, matchesFilters, type BriefkastenEvent } from "./events";
-import { STREAM_PATH, type Hello, type ReceiptError } from "./protocol";
+import { BriefkastenError } from "./errors";
+import { InstanceId, STREAM_PATH, type Hello, type ReceiptError } from "./protocol";
 import { Tracker, type Clock, type Delivered } from "./receipts";
 import { streamItems, type SocketConnector, type StreamTransport } from "./stream-client";
 
@@ -35,7 +36,10 @@ export interface ClientOptions {
   readonly reconnectDelayMs?: number;
   /** Events after `since` were missed: the gateway no longer had them. */
   readonly onGap?: (since: string) => void;
-  /** A connection failed; the client tries again. */
+  /**
+   * A connection failed (the client tries again), or a receipts POST was refused (the receipts
+   * stay owed and go on the next connection).
+   */
   readonly onError?: (error: unknown) => void;
   /** Opens a WebSocket; the platform's `WebSocket` by default. */
   readonly connect?: SocketConnector | undefined;
@@ -69,6 +73,8 @@ export interface ClientOptions {
    * told to stop and the connection closes. Default 10 000.
    */
   readonly drainMs?: number | undefined;
+  /** How often a WebSocket says `ping`, in milliseconds. Default 30 000. */
+  readonly pingMs?: number | undefined;
 }
 
 /** On close, the running handlers' time to finish (and send their receipts). */
@@ -80,6 +86,12 @@ export const DRAIN_MS = 10_000;
  * missed; a refused token ends it with a `BriefkastenError` (`unauthorized`).
  */
 export function createBriefkastenClient(options: ClientOptions): BriefkastenClient {
+  if (options.instance !== undefined && !InstanceId.safeParse(options.instance).success) {
+    throw new BriefkastenError(
+      "bad_request",
+      `instance ${JSON.stringify(options.instance)}: 1–64 of A-Z a-z 0-9 . _ -`,
+    );
+  }
   return {
     async *listen(...given) {
       // Sent as full addresses, so every gateway reads them alike.
@@ -95,6 +107,7 @@ export function createBriefkastenClient(options: ClientOptions): BriefkastenClie
         ...(options.clock === undefined ? {} : { clock: options.clock }),
         ...(options.redactError === undefined ? {} : { redactError: options.redactError }),
         ...(options.maxRunMs === undefined ? {} : { maxRunMs: options.maxRunMs }),
+        ...(options.onError === undefined ? {} : { onError: options.onError }),
       });
       // Closing takes no more events (`stopping`), lets the running handlers finish, at most
       // `drainMs`, then tells the rest to stop (`closing`), sends what is owed, and only then
@@ -132,6 +145,7 @@ export function createBriefkastenClient(options: ClientOptions): BriefkastenClie
         fetch: options.fetch,
         sleep: options.sleep,
         random: options.random,
+        pingMs: options.pingMs,
         onOpen: options.onOpen,
         instance: options.instance,
         receipts: options.receipts,

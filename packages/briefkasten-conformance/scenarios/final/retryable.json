@@ -1,0 +1,82 @@
+{
+  "protocol": "1.0",
+  "name": "final/retryable",
+  "about": "500, 503 and 429 go to the error handlers and are retried; a body without a known code takes its status's, else bad_request.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "reconnectDelayMs": 100
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "refuse": {
+        "status": 500,
+        "code": "internal"
+      }
+    },
+    {
+      "refuse": {
+        "status": 503,
+        "code": "unavailable"
+      }
+    },
+    {
+      "refuse": {
+        "status": 429,
+        "code": "rate_limited"
+      }
+    },
+    {
+      "accept": {}
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        }
+      }
+    },
+    {
+      "wait": 800
+    }
+  ],
+  "observe": [
+    {
+      "error": {
+        "code": "bad_request",
+        "final": false
+      }
+    },
+    {
+      "error": {
+        "code": "unavailable",
+        "final": false
+      }
+    },
+    {
+      "error": {
+        "code": "rate_limited",
+        "final": false
+      }
+    },
+    {
+      "event": "evt_0001"
+    }
+  ]
+}

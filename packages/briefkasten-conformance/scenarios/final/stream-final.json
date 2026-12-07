@@ -1,0 +1,48 @@
+{
+  "protocol": "1.0",
+  "name": "final/stream-final",
+  "about": "The low-level stream tells a retryable refusal to onError and goes on, and ends on a final one: its iteration throws it.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "api": "stream",
+    "options": {
+      "transport": "$transport",
+      "reconnectDelayMs": 100
+    },
+    "handlers": [],
+    "stopAfter": {
+      "final": true
+    }
+  },
+  "script": [
+    {
+      "refuse": {
+        "status": 503,
+        "code": "unavailable"
+      }
+    },
+    {
+      "refuse": {
+        "status": 401,
+        "code": "unauthorized"
+      }
+    },
+    {
+      "silence": 1500
+    }
+  ],
+  "observe": [
+    {
+      "error": {
+        "code": "unavailable",
+        "final": false
+      }
+    },
+    {
+      "error": {
+        "code": "unauthorized",
+        "final": true
+      }
+    }
+  ]
+}

@@ -7,7 +7,7 @@
     "k1": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"
   },
   "hookUrl": "https://hooks.example.com/t/t_hyc93ahxacw4/hooks/acme-shop/ci",
-  "streamUrl": "https://hooks.example.com/t/t_hyc93ahxacw4/stream",
+  "streamUrl": "https://hooks.example.com/t/t_hyc93ahxacw4/api/v1/stream",
   "exchanges": [
     {
       "name": "health",

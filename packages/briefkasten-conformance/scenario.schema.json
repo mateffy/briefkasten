@@ -1,0 +1,2178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "protocol": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+$"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z-]+\\/[a-z0-9-]+$"
+        },
+        "about": {
+          "type": "string",
+          "minLength": 1
+        },
+        "transports": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["websocket", "sse"]
+          }
+        },
+        "client": {
+          "type": "object",
+          "properties": {
+            "api": {
+              "default": "inbox",
+              "type": "string",
+              "enum": ["inbox", "stream"]
+            },
+            "options": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string"
+                },
+                "token": {
+                  "type": ["string", "null"]
+                },
+                "transport": {
+                  "type": "string"
+                },
+                "filters": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "project": {
+                  "type": "string"
+                },
+                "since": {
+                  "type": "string"
+                },
+                "reconnectDelayMs": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "receipts": {
+                  "type": "boolean"
+                },
+                "instance": {
+                  "type": "string"
+                },
+                "prefetch": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "concurrency": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "maxRunMs": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "redactError": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "stack": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["message"],
+                  "additionalProperties": false
+                },
+                "drainMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "onEvent": {
+                  "type": "boolean"
+                },
+                "onHello": {
+                  "type": "boolean"
+                },
+                "onGap": {
+                  "type": "boolean"
+                },
+                "pingMs": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "additionalProperties": false
+            },
+            "env": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "handlers": {
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "pattern": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "do": {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "return": {
+                              "type": "string",
+                              "const": "ok"
+                            }
+                          },
+                          "required": ["return"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "throw": {
+                              "type": "object",
+                              "properties": {
+                                "message": {
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["message"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": ["throw"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "throwAlreadyRunning": {
+                              "type": "object",
+                              "properties": {
+                                "remainingMs": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["remainingMs"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": ["throwAlreadyRunning"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "throwReceiptFailure": {
+                              "type": "object",
+                              "properties": {
+                                "message": {
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "type": "string"
+                                },
+                                "stack": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["message"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": ["throwReceiptFailure"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ack": {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          },
+                          "required": ["ack"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "nack": {
+                              "type": "object",
+                              "properties": {
+                                "retryIn": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "error": {
+                                  "type": "object",
+                                  "properties": {
+                                    "message": {
+                                      "type": "string"
+                                    },
+                                    "type": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["message"],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": ["nack"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "sleep": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": ["sleep"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "waitCancelled": {
+                              "type": "object",
+                              "properties": {
+                                "maxMs": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["maxMs"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": ["waitCancelled"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "record": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": ["record"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "recordEvent": {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          },
+                          "required": ["recordEvent"],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  },
+                  "onAttempt": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "pattern": "^\\d+$"
+                    },
+                    "additionalProperties": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "return": {
+                                "type": "string",
+                                "const": "ok"
+                              }
+                            },
+                            "required": ["return"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "throw": {
+                                "type": "object",
+                                "properties": {
+                                  "message": {
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["message"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": ["throw"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "throwAlreadyRunning": {
+                                "type": "object",
+                                "properties": {
+                                  "remainingMs": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": ["remainingMs"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": ["throwAlreadyRunning"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "throwReceiptFailure": {
+                                "type": "object",
+                                "properties": {
+                                  "message": {
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "type": "string"
+                                  },
+                                  "stack": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["message"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": ["throwReceiptFailure"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "ack": {
+                                "type": "boolean",
+                                "const": true
+                              }
+                            },
+                            "required": ["ack"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "nack": {
+                                "type": "object",
+                                "properties": {
+                                  "retryIn": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "error": {
+                                    "type": "object",
+                                    "properties": {
+                                      "message": {
+                                        "type": "string"
+                                      },
+                                      "type": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": ["message"],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": ["nack"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "sleep": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": ["sleep"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "waitCancelled": {
+                                "type": "object",
+                                "properties": {
+                                  "maxMs": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": ["maxMs"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": ["waitCancelled"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "record": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": ["record"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "recordEvent": {
+                                "type": "boolean",
+                                "const": true
+                              }
+                            },
+                            "required": ["recordEvent"],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                "required": ["pattern", "do"],
+                "additionalProperties": false
+              }
+            },
+            "stopAfter": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "script": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": ["script"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "final": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": ["final"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "ms": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": ["ms"],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": ["api", "options", "handlers", "stopAfter"],
+          "additionalProperties": false
+        },
+        "observe": {},
+        "summary": {
+          "type": "object",
+          "properties": {
+            "maxConcurrent": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "additionalProperties": false
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "stepMs": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "pending": {
+          "type": "string",
+          "minLength": 1
+        },
+        "live": {
+          "type": "boolean",
+          "const": false
+        },
+        "script": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema0"
+          }
+        }
+      },
+      "required": ["protocol", "name", "about", "transports", "client", "observe", "script"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "protocol": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+$"
+        },
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z-]+\\/[a-z0-9-]+$"
+        },
+        "about": {
+          "type": "string",
+          "minLength": 1
+        },
+        "transports": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["websocket", "sse"]
+          }
+        },
+        "client": {
+          "type": "object",
+          "properties": {
+            "api": {
+              "default": "inbox",
+              "type": "string",
+              "enum": ["inbox", "stream"]
+            },
+            "options": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string"
+                },
+                "token": {
+                  "type": ["string", "null"]
+                },
+                "transport": {
+                  "type": "string"
+                },
+                "filters": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "project": {
+                  "type": "string"
+                },
+                "since": {
+                  "type": "string"
+                },
+                "reconnectDelayMs": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "receipts": {
+                  "type": "boolean"
+                },
+                "instance": {
+                  "type": "string"
+                },
+                "prefetch": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "concurrency": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "maxRunMs": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "redactError": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "stack": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["message"],
+                  "additionalProperties": false
+                },
+                "drainMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "onEvent": {
+                  "type": "boolean"
+                },
+                "onHello": {
+                  "type": "boolean"
+                },
+                "onGap": {
+                  "type": "boolean"
+                },
+                "pingMs": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "additionalProperties": false
+            },
+            "env": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "handlers": {
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "pattern": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  },
+                  "do": {
+                    "type": "array",
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "return": {
+                              "type": "string",
+                              "const": "ok"
+                            }
+                          },
+                          "required": ["return"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "throw": {
+                              "type": "object",
+                              "properties": {
+                                "message": {
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["message"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": ["throw"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "throwAlreadyRunning": {
+                              "type": "object",
+                              "properties": {
+                                "remainingMs": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["remainingMs"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": ["throwAlreadyRunning"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "throwReceiptFailure": {
+                              "type": "object",
+                              "properties": {
+                                "message": {
+                                  "type": "string"
+                                },
+                                "type": {
+                                  "type": "string"
+                                },
+                                "stack": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["message"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": ["throwReceiptFailure"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "ack": {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          },
+                          "required": ["ack"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "nack": {
+                              "type": "object",
+                              "properties": {
+                                "retryIn": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "error": {
+                                  "type": "object",
+                                  "properties": {
+                                    "message": {
+                                      "type": "string"
+                                    },
+                                    "type": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["message"],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": ["nack"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "sleep": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": ["sleep"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "waitCancelled": {
+                              "type": "object",
+                              "properties": {
+                                "maxMs": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["maxMs"],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": ["waitCancelled"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "record": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": ["record"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "recordEvent": {
+                              "type": "boolean",
+                              "const": true
+                            }
+                          },
+                          "required": ["recordEvent"],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  },
+                  "onAttempt": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "pattern": "^\\d+$"
+                    },
+                    "additionalProperties": {
+                      "type": "array",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "return": {
+                                "type": "string",
+                                "const": "ok"
+                              }
+                            },
+                            "required": ["return"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "throw": {
+                                "type": "object",
+                                "properties": {
+                                  "message": {
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["message"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": ["throw"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "throwAlreadyRunning": {
+                                "type": "object",
+                                "properties": {
+                                  "remainingMs": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": ["remainingMs"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": ["throwAlreadyRunning"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "throwReceiptFailure": {
+                                "type": "object",
+                                "properties": {
+                                  "message": {
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "type": "string"
+                                  },
+                                  "stack": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["message"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": ["throwReceiptFailure"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "ack": {
+                                "type": "boolean",
+                                "const": true
+                              }
+                            },
+                            "required": ["ack"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "nack": {
+                                "type": "object",
+                                "properties": {
+                                  "retryIn": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "error": {
+                                    "type": "object",
+                                    "properties": {
+                                      "message": {
+                                        "type": "string"
+                                      },
+                                      "type": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": ["message"],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": ["nack"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "sleep": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": ["sleep"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "waitCancelled": {
+                                "type": "object",
+                                "properties": {
+                                  "maxMs": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": ["maxMs"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": ["waitCancelled"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "record": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": ["record"],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "recordEvent": {
+                                "type": "boolean",
+                                "const": true
+                              }
+                            },
+                            "required": ["recordEvent"],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    }
+                  }
+                },
+                "required": ["pattern", "do"],
+                "additionalProperties": false
+              }
+            },
+            "stopAfter": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "script": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": ["script"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "final": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": ["final"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "ms": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": ["ms"],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": ["api", "options", "handlers", "stopAfter"],
+          "additionalProperties": false
+        },
+        "observe": {},
+        "summary": {
+          "type": "object",
+          "properties": {
+            "maxConcurrent": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "additionalProperties": false
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "stepMs": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "pending": {
+          "type": "string",
+          "minLength": 1
+        },
+        "live": {
+          "type": "boolean",
+          "const": true
+        },
+        "gateway": {
+          "type": "object",
+          "properties": {
+            "delivery": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string",
+                      "const": "all"
+                    },
+                    "receipts": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "timeoutSeconds": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 3600
+                            },
+                            "attempts": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 50
+                            },
+                            "backoff": {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": ["fixed", "exponential"]
+                                },
+                                "initialSeconds": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 3600
+                                },
+                                "maxSeconds": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 86400
+                                }
+                              },
+                              "required": ["kind", "initialSeconds", "maxSeconds"],
+                              "additionalProperties": false
+                            },
+                            "errors": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["timeoutSeconds", "attempts", "backoff", "errors"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["mode", "receipts"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string",
+                      "const": "one"
+                    },
+                    "strategy": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "round-robin"
+                            }
+                          },
+                          "required": ["kind"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "least-busy"
+                            }
+                          },
+                          "required": ["kind"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "random"
+                            }
+                          },
+                          "required": ["kind"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "sticky"
+                            },
+                            "key": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          },
+                          "required": ["kind", "key"],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "prefetch": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "receipts": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "timeoutSeconds": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 3600
+                            },
+                            "attempts": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 50
+                            },
+                            "backoff": {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": ["fixed", "exponential"]
+                                },
+                                "initialSeconds": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 3600
+                                },
+                                "maxSeconds": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 86400
+                                }
+                              },
+                              "required": ["kind", "initialSeconds", "maxSeconds"],
+                              "additionalProperties": false
+                            },
+                            "errors": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["timeoutSeconds", "attempts", "backoff", "errors"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["mode", "strategy", "prefetch", "receipts"],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": ["delivery"],
+          "additionalProperties": false
+        },
+        "script": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "connected": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["connected"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "post": {
+                    "type": "object",
+                    "properties": {
+                      "event": {
+                        "type": "string"
+                      },
+                      "target": {
+                        "type": "string"
+                      },
+                      "body": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      },
+                      "headers": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": ["event", "target"],
+                    "additionalProperties": false
+                  },
+                  "as": {
+                    "type": "string"
+                  }
+                },
+                "required": ["post"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "api": {
+                    "type": "object",
+                    "properties": {
+                      "call": {
+                        "type": "string"
+                      },
+                      "input": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      },
+                      "expect": {},
+                      "untilMs": {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": ["call", "input"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["api"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "wait": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["wait"],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "protocol",
+        "name",
+        "about",
+        "transports",
+        "client",
+        "observe",
+        "live",
+        "gateway",
+        "script"
+      ],
+      "additionalProperties": false
+    }
+  ],
+  "$defs": {
+    "__schema0": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "accept": {
+              "type": "object",
+              "properties": {
+                "expect": {
+                  "type": "object",
+                  "properties": {
+                    "transport": {
+                      "type": "string",
+                      "enum": ["websocket", "sse"]
+                    },
+                    "path": {},
+                    "query": {},
+                    "headers": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "bearer": {},
+                    "websocket": {
+                      "type": "object",
+                      "properties": {
+                        "path": {},
+                        "query": {},
+                        "headers": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        "bearer": {}
+                      },
+                      "additionalProperties": false
+                    },
+                    "sse": {
+                      "type": "object",
+                      "properties": {
+                        "path": {},
+                        "query": {},
+                        "headers": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        "bearer": {}
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "after": {
+                  "type": "object",
+                  "properties": {
+                    "minMs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "maxMs": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": ["accept"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "refuse": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "integer",
+                  "minimum": 400,
+                  "maximum": 599
+                },
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "expect": {
+                  "type": "object",
+                  "properties": {
+                    "transport": {
+                      "type": "string",
+                      "enum": ["websocket", "sse"]
+                    },
+                    "path": {},
+                    "query": {},
+                    "headers": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "bearer": {},
+                    "websocket": {
+                      "type": "object",
+                      "properties": {
+                        "path": {},
+                        "query": {},
+                        "headers": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        "bearer": {}
+                      },
+                      "additionalProperties": false
+                    },
+                    "sse": {
+                      "type": "object",
+                      "properties": {
+                        "path": {},
+                        "query": {},
+                        "headers": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        "bearer": {}
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "after": {
+                  "type": "object",
+                  "properties": {
+                    "minMs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "maxMs": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "required": ["status", "code"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["refuse"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "refuseUpgrade": {
+              "type": "object",
+              "properties": {
+                "expect": {
+                  "type": "object",
+                  "properties": {
+                    "transport": {
+                      "type": "string",
+                      "enum": ["websocket", "sse"]
+                    },
+                    "path": {},
+                    "query": {},
+                    "headers": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    },
+                    "bearer": {},
+                    "websocket": {
+                      "type": "object",
+                      "properties": {
+                        "path": {},
+                        "query": {},
+                        "headers": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        "bearer": {}
+                      },
+                      "additionalProperties": false
+                    },
+                    "sse": {
+                      "type": "object",
+                      "properties": {
+                        "path": {},
+                        "query": {},
+                        "headers": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        "bearer": {}
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "after": {
+                  "type": "object",
+                  "properties": {
+                    "minMs": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "maxMs": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": ["refuseUpgrade"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "send": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "hello"
+                    },
+                    "instance": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+                    },
+                    "subscriber": {
+                      "type": "string"
+                    },
+                    "mode": {
+                      "type": "string",
+                      "enum": ["all", "one"]
+                    },
+                    "receipts": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "timeoutMs": {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "errors": {
+                              "type": "boolean"
+                            },
+                            "retryMs": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": ["timeoutMs", "errors", "retryMs"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "prefetch": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["type", "instance", "subscriber", "mode", "receipts", "prefetch"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "event"
+                    },
+                    "event": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "$event": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["$event"],
+                          "additionalProperties": {}
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "tenant": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "project": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "adapter": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "source": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "target": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "event": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "at": {
+                              "type": "string"
+                            },
+                            "body": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            "test": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "tenant",
+                            "project",
+                            "adapter",
+                            "source",
+                            "target",
+                            "event",
+                            "at",
+                            "body"
+                          ],
+                          "additionalProperties": {}
+                        }
+                      ]
+                    },
+                    "delivery": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        },
+                        "attempt": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "leaseMs": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": ["id", "attempt", "leaseMs"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["type", "event"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "gap"
+                    },
+                    "since": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["type", "since"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "const": "revoke"
+                    },
+                    "delivery": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": ["expired", "settled"]
+                    }
+                  },
+                  "required": ["type", "delivery", "reason"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "raw": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["raw"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "heartbeat": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": ["heartbeat"],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "required": ["send"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "receive": {},
+            "within": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "allow": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "const": "extend"
+              }
+            }
+          },
+          "required": ["receive"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "silence": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": ["silence"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "close": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "integer",
+                  "minimum": 1000,
+                  "maximum": 4999
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": ["close"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "drop": {
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "required": ["drop"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "wait": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": ["wait"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "closed": {
+              "type": "object",
+              "properties": {
+                "within": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": ["closed"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "pinged": {
+              "type": "object",
+              "properties": {
+                "within": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              },
+              "required": ["within"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["pinged"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "refuseReceipts": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "integer",
+                  "minimum": 400,
+                  "maximum": 599
+                },
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": ["status", "code"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["refuseReceipts"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "repeat": {
+              "type": "object",
+              "properties": {
+                "times": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5000
+                },
+                "steps": {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/__schema0"
+                  }
+                }
+              },
+              "required": ["times", "steps"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["repeat"],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

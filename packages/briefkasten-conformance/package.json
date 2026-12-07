@@ -1,0 +1,43 @@
+{
+  "name": "@briefkasten/conformance",
+  "version": "0.3.1",
+  "private": true,
+  "description": "The language-neutral conformance suite of briefkasten's client libraries: the scenarios, and a scriptable fake gateway built from the real protocol code",
+  "license": "MIT",
+  "author": "Lukas Mateffy",
+  "bin": {
+    "briefkasten-conformance": "./dist/gateway.mjs"
+  },
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "gen": "tsdown && node dist/gateway.mjs --schema > scenario.schema.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "reference": "BRIEFKASTEN_CONFORMANCE_GATEWAY=dist/gateway.mjs vitest run src/reference.test.ts"
+  },
+  "dependencies": {
+    "@briefkasten/presets": "workspace:*",
+    "@briefkasten/server": "workspace:*",
+    "briefkasten": "workspace:*",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@briefkasten/testing": "workspace:*",
+    "@types/node": "^22.0.0",
+    "tsdown": "^0.22.3",
+    "typescript": "^5.8.0",
+    "vitest": "^4.0.0"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/server",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "The briefkasten gateway (createGateway): hooks, the management API and the event stream, with a Node runtime over node:sqlite (@briefkasten/server/node)",
   "keywords": [
     "briefkasten",

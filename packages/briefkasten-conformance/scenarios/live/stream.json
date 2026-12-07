@@ -1,0 +1,52 @@
+{
+  "protocol": "1.1",
+  "name": "live/stream",
+  "about": "A webhook posted to a real gateway reaches the client.",
+  "transports": ["websocket", "sse"],
+  "live": true,
+  "gateway": {
+    "delivery": {
+      "mode": "all",
+      "receipts": null
+    }
+  },
+  "timeoutMs": 30000,
+  "client": {
+    "options": {
+      "transport": "$transport"
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "connected": 1
+    },
+    {
+      "post": {
+        "event": "deploy.finished",
+        "target": "main"
+      },
+      "as": "a"
+    },
+    {
+      "wait": 800
+    }
+  ],
+  "observe": [
+    {
+      "event": "$id:a"
+    }
+  ]
+}

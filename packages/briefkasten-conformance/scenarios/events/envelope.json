@@ -1,0 +1,64 @@
+{
+  "protocol": "1.0",
+  "name": "events/envelope",
+  "about": "Every field of the envelope reaches the handler, test: true included; fields the client does not know (a newer gateway's) are ignored.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport"
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "recordEvent": true
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {}
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0008"
+        }
+      }
+    },
+    {
+      "wait": 800
+    }
+  ],
+  "observe": [
+    {
+      "event": "evt_0008"
+    },
+    {
+      "envelope": {
+        "id": "evt_0008",
+        "tenant": "t_conformance",
+        "project": "acme-shop",
+        "adapter": "generic",
+        "source": "ci",
+        "target": "acme/shop:main",
+        "event": "deploy.finished",
+        "at": "2026-12-03T10:00:08.000Z",
+        "body": {
+          "status": "succeeded",
+          "nested": {
+            "list": [1, "two", null]
+          }
+        },
+        "test": true
+      }
+    }
+  ]
+}

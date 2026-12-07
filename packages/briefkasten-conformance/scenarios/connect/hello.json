@@ -1,0 +1,60 @@
+{
+  "protocol": "1.0",
+  "name": "connect/hello",
+  "about": "The first connection: the stream path, each filter sent as a full address, the project, the bearer token (a header, or the bearer. subprotocol beside briefkasten.v1), and no since.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "filters": ["ci:deploy.*", "*:github:gh:**:pull_request.opened"],
+      "project": "acme-shop"
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {
+        "expect": {
+          "path": "/api/v1/stream",
+          "query": {
+            "filter": ["*:*:ci:**:deploy.*", "*:github:gh:**:pull_request.opened"],
+            "project": "acme-shop"
+          },
+          "headers": {
+            "last-event-id": {
+              "$absent": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        }
+      }
+    },
+    {
+      "wait": 800
+    }
+  ],
+  "observe": [
+    {
+      "event": "evt_0001"
+    }
+  ]
+}

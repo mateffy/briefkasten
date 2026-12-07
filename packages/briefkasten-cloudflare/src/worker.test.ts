@@ -190,18 +190,18 @@ describe("the Worker", () => {
 
   it("sends a tenant's stream URL to its object", async () => {
     const { env, seen } = setup();
-    await worker.fetch(new Request("https://inbox.example/t/acme/stream?since=e1"), env);
-    await worker.fetch(new Request("https://inbox.example/t/t_3k0xbc77rdvz/stream"), env);
+    await worker.fetch(new Request("https://inbox.example/t/acme/api/v1/stream?since=e1"), env);
+    await worker.fetch(new Request("https://inbox.example/t/t_3k0xbc77rdvz/api/v1/stream"), env);
     expect(seen[0]).toMatchObject({
       object: "acme",
-      url: "https://inbox.example/t/acme/stream?since=e1",
+      url: "https://inbox.example/t/acme/api/v1/stream?since=e1",
     });
   });
 
   it("sends an SSE client's receipts to its tenant's object, body and all", async () => {
     const { env, seen } = setup();
     await worker.fetch(
-      new Request("https://inbox.example/t/acme/stream/receipts", {
+      new Request("https://inbox.example/t/acme/api/v1/stream/receipts", {
         method: "POST",
         body: '{"instance":"a"}',
       }),
@@ -209,7 +209,7 @@ describe("the Worker", () => {
     );
     expect(seen.at(-1)).toMatchObject({
       object: "acme",
-      url: "https://inbox.example/t/acme/stream/receipts",
+      url: "https://inbox.example/t/acme/api/v1/stream/receipts",
     });
   });
 

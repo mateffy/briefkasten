@@ -63,7 +63,11 @@ export class Outbox {
   /** How many messages it sent: the cost on the gateway's side. */
   sent = 0;
 
-  constructor(private readonly clock: Clock = systemClock) {}
+  constructor(
+    private readonly clock: Clock = systemClock,
+    /** A send failed: told, and what it held is sent on the next connection. */
+    private readonly onError: (error: unknown) => void = (): void => undefined,
+  ) {}
 
   /** A connection opened: what is owed goes first. */
   attach(sender: Sender): Promise<void> {
@@ -142,9 +146,10 @@ export class Outbox {
       await sender(message);
       this.sent += 1;
       return true;
-    } catch {
-      // The connection went: it is sent again on the next one.
+    } catch (error) {
+      // The connection went, or refused it: it is sent again on the next one.
       this.sender = undefined;
+      this.onError(error);
       return false;
     }
   }
@@ -196,6 +201,8 @@ export interface TrackerOptions {
   readonly redactError?: (error: unknown) => ReceiptError;
   /** A handler that runs longer is failed with "ran longer than …" (default 10 × the timeout). */
   readonly maxRunMs?: number;
+  /** A message could not be sent (a refused receipts POST); it stays owed. */
+  readonly onError?: (error: unknown) => void;
 }
 
 /**
@@ -216,7 +223,7 @@ export class Tracker {
 
   constructor(private readonly options: TrackerOptions = {}) {
     this.clock = options.clock ?? systemClock;
-    this.outbox = new Outbox(this.clock);
+    this.outbox = new Outbox(this.clock, options.onError);
   }
 
   /** The gateway's hello: the timeout and the retry wait the receipts keep to. */

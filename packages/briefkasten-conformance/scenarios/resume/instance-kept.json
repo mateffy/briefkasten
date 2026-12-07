@@ -1,0 +1,151 @@
+{
+  "protocol": "1.1",
+  "name": "resume/instance-kept",
+  "about": "The gateway names the instance in its hello: every later connection names it, and over SSE the receipts POSTs do.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "receipts": true,
+      "reconnectDelayMs": 200
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {
+        "expect": {
+          "query": {
+            "receipts": "1"
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "hello",
+        "instance": "i_kept01",
+        "subscriber": "workers",
+        "mode": "one",
+        "receipts": {
+          "timeoutMs": 60000,
+          "errors": true,
+          "retryMs": 10000
+        },
+        "prefetch": null
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        },
+        "delivery": {
+          "id": "dl_1",
+          "attempt": 1,
+          "leaseMs": 60000
+        }
+      }
+    },
+    {
+      "receive": {
+        "type": "receipts",
+        "receipts": [
+          {
+            "delivery": "dl_1",
+            "outcome": "done",
+            "durationMs": {
+              "$range": [0, 2000]
+            }
+          }
+        ]
+      },
+      "within": [850, 3000]
+    },
+    {
+      "drop": true
+    },
+    {
+      "accept": {
+        "expect": {
+          "query": {
+            "receipts": "1",
+            "instance": "i_kept01"
+          },
+          "websocket": {
+            "query": {
+              "receipts": "1",
+              "instance": "i_kept01",
+              "since": "evt_0001"
+            }
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "hello",
+        "instance": "i_kept01",
+        "subscriber": "workers",
+        "mode": "one",
+        "receipts": {
+          "timeoutMs": 60000,
+          "errors": true,
+          "retryMs": 10000
+        },
+        "prefetch": null
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0002"
+        },
+        "delivery": {
+          "id": "dl_2",
+          "attempt": 1,
+          "leaseMs": 60000
+        }
+      }
+    },
+    {
+      "receive": {
+        "type": "receipts",
+        "receipts": [
+          {
+            "delivery": "dl_2",
+            "outcome": "done",
+            "durationMs": {
+              "$range": [0, 2000]
+            }
+          }
+        ]
+      },
+      "within": [850, 3000]
+    }
+  ],
+  "observe": [
+    {
+      "event": "evt_0001",
+      "attempt": 1
+    },
+    {
+      "event": "evt_0002",
+      "attempt": 1
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+{
+  "protocol": "1.1",
+  "name": "extend/max-run",
+  "about": "A handler that runs past maxRunMs is failed (\"ran longer than N ms\") and its signal is cancelled.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "receipts": true,
+      "maxRunMs": 600
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "waitCancelled": {
+              "maxMs": 3000
+            }
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {
+        "expect": {
+          "query": {
+            "receipts": "1"
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "hello",
+        "instance": "i_conformance01",
+        "subscriber": "workers",
+        "mode": "one",
+        "receipts": {
+          "timeoutMs": 60000,
+          "errors": true,
+          "retryMs": 0
+        },
+        "prefetch": null
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        },
+        "delivery": {
+          "id": "dl_1",
+          "attempt": 1,
+          "leaseMs": 60000
+        }
+      }
+    },
+    {
+      "receive": {
+        "type": "receipts",
+        "receipts": [
+          {
+            "delivery": "dl_1",
+            "outcome": "failed",
+            "durationMs": {
+              "$range": [550, 2000]
+            },
+            "error": {
+              "message": "ran longer than 600 ms",
+              "type": {
+                "$any": true
+              },
+              "stack": {
+                "$any": true
+              }
+            }
+          }
+        ]
+      },
+      "within": [550, 2000]
+    }
+  ],
+  "observe": [
+    {
+      "event": "evt_0001",
+      "attempt": 1
+    },
+    {
+      "cancelled": "dl_1",
+      "afterMs": {
+        "$range": [550, 2000]
+      }
+    }
+  ]
+}

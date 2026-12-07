@@ -4,7 +4,7 @@ import { instanceId } from "./instance";
 import { messageOf } from "./messages";
 import type { BriefkastenEvent } from "./events";
 import { Handlers, type AnyHandler, type Handler, type HandlerContext } from "./handlers";
-import type { ReceiptError } from "./protocol";
+import type { Hello, ReceiptError } from "./protocol";
 import { concurrencyOf, eachAtOnce, settleBy, type Delivered } from "./receipts";
 import type { BodyOf, NoTables, Pattern, SourceTables } from "./patterns";
 import type { SocketConnector, StreamTransport } from "./stream-client";
@@ -75,6 +75,12 @@ export interface ConnectOptions {
    * are told to stop and the connection closes (default 10 000).
    */
   readonly drainMs?: number;
+  /** How often a WebSocket says `ping`, in milliseconds (default 30 000). */
+  readonly pingMs?: number;
+  /** The gateway said what it expects (a subscriber in mode `one` or with receipts). */
+  readonly onHello?: (hello: Hello) => void;
+  /** Events after `since` were missed: the gateway no longer had them. */
+  readonly onGap?: (since: string) => void;
 }
 
 export interface Inbox<Tables extends SourceTables> {
@@ -90,6 +96,12 @@ export interface Inbox<Tables extends SourceTables> {
    * sends their receipts, then closes the connection.
    */
   close(): Promise<void>;
+  /**
+   * Resolves once the inbox ended: with the error it ended on when the gateway refused it for good
+   * (`unauthorized`, `forbidden`, `tenant_suspended`, `not_found`, `receipts_required`; the error
+   * handlers get it too), or with nothing after `close()`. It never rejects.
+   */
+  readonly closed: Promise<BriefkastenError | undefined>;
 }
 
 const NO_RETRY = { attempts: 1, backoffMs: 0 };
@@ -160,6 +172,9 @@ export function connect<Tables extends SourceTables = NoTables>(
     ...(options.maxRunMs === undefined ? {} : { maxRunMs: options.maxRunMs }),
     ...(options.redactError === undefined ? {} : { redactError: options.redactError }),
     ...(options.drainMs === undefined ? {} : { drainMs: options.drainMs }),
+    ...(options.pingMs === undefined ? {} : { pingMs: options.pingMs }),
+    ...(options.onHello === undefined ? {} : { onHello: options.onHello }),
+    ...(options.onGap === undefined ? {} : { onGap: options.onGap }),
   });
 
   /** One event through the handlers; with receipts, its outcome is its receipt. */
@@ -177,7 +192,7 @@ export function connect<Tables extends SourceTables = NoTables>(
     await options.onEvent?.(delivered.event);
   };
 
-  const running = (async (): Promise<void> => {
+  const running = (async (): Promise<BriefkastenError | undefined> => {
     // Handlers are registered right after `connect()` returns: the first event waits for them.
     await Promise.resolve();
     try {
@@ -186,9 +201,13 @@ export function connect<Tables extends SourceTables = NoTables>(
         concurrencyOf({ receipts, concurrency: options.concurrency, prefetch: options.prefetch }),
         (delivered) => handle(delivered).catch(report),
       );
+      return undefined;
     } catch (error) {
-      // A refused token ends the connection; it is said once, to the error handlers.
+      // A refusal for good ends the inbox: said once to the error handlers, and by `closed`.
       report(error);
+      return error instanceof BriefkastenError
+        ? error
+        : new BriefkastenError("bad_request", messageOf(error));
     }
   })();
 
@@ -211,5 +230,6 @@ export function connect<Tables extends SourceTables = NoTables>(
       closing.abort();
       await running;
     },
+    closed: running,
   };
 }

@@ -1,0 +1,169 @@
+{
+  "protocol": "1.1",
+  "name": "receipts/outbox-cap",
+  "about": "The outbox holds at most 1000 outcomes: past it the oldest goes (and times out on the gateway).",
+  "transports": ["websocket", "sse"],
+  "timeoutMs": 40000,
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "receipts": true,
+      "instance": "i_conformance01",
+      "concurrency": 2000,
+      "reconnectDelayMs": 12000
+    },
+    "handlers": [
+      {
+        "pattern": "ci:deploy.started",
+        "do": [
+          {
+            "sleep": 2500
+          }
+        ]
+      },
+      {
+        "pattern": "ci:deploy.finished",
+        "do": [
+          {
+            "sleep": 2700
+          }
+        ]
+      },
+      {
+        "pattern": "ci:deploy.failed",
+        "do": [
+          {
+            "sleep": 4000
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {
+        "expect": {
+          "query": {
+            "receipts": "1",
+            "instance": "i_conformance01"
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "hello",
+        "instance": "i_conformance01",
+        "subscriber": "workers",
+        "mode": "one",
+        "receipts": {
+          "timeoutMs": 60000,
+          "errors": true,
+          "retryMs": 10000
+        },
+        "prefetch": null
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        },
+        "delivery": {
+          "id": "dl_1",
+          "attempt": 1,
+          "leaseMs": 60000
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0002"
+        },
+        "delivery": {
+          "id": "dl_2",
+          "attempt": 1,
+          "leaseMs": 60000
+        }
+      }
+    },
+    {
+      "repeat": {
+        "times": 999,
+        "steps": [
+          {
+            "send": {
+              "type": "event",
+              "event": {
+                "$event": "evt_0003",
+                "id": "evt_r{n}"
+              },
+              "delivery": {
+                "id": "dl_r{n}",
+                "attempt": 1,
+                "leaseMs": 60000
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "drop": true
+    },
+    {
+      "accept": {
+        "after": {
+          "minMs": 5900,
+          "maxMs": 14000
+        }
+      }
+    },
+    {
+      "receive": {
+        "type": "receipts",
+        "receipts": {
+          "$len": 100,
+          "$head": [
+            {
+              "delivery": "dl_2",
+              "outcome": "done",
+              "durationMs": {
+                "$any": true
+              }
+            }
+          ]
+        }
+      },
+      "within": [0, 3000]
+    },
+    {
+      "repeat": {
+        "times": 9,
+        "steps": [
+          {
+            "receive": {
+              "type": "receipts",
+              "receipts": {
+                "$len": 100
+              }
+            },
+            "within": [0, 3000]
+          }
+        ]
+      }
+    },
+    {
+      "silence": 1500
+    }
+  ],
+  "observe": {
+    "$len": 1001
+  }
+}

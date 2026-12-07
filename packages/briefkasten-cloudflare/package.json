@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/cloudflare",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "briefkasten on Cloudflare: the gateway as a Worker, one Durable Object per tenant, hibernating WebSockets",
   "keywords": [
     "briefkasten",

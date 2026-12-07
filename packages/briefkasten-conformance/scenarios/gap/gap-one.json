@@ -1,0 +1,98 @@
+{
+  "protocol": "1.1",
+  "name": "gap/gap-one",
+  "about": "A mode one subscriber's hello, then a gap, then a delivery: each reaches the app in order.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "receipts": true,
+      "onHello": true,
+      "onGap": true
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {
+        "expect": {
+          "query": {
+            "receipts": "1"
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "hello",
+        "instance": "i_conformance01",
+        "subscriber": "workers",
+        "mode": "one",
+        "receipts": {
+          "timeoutMs": 60000,
+          "errors": true,
+          "retryMs": 10000
+        },
+        "prefetch": null
+      }
+    },
+    {
+      "send": {
+        "type": "gap",
+        "since": "evt_0001"
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0002"
+        },
+        "delivery": {
+          "id": "dl_1",
+          "attempt": 1,
+          "leaseMs": 60000
+        }
+      }
+    },
+    {
+      "receive": {
+        "type": "receipts",
+        "receipts": [
+          {
+            "delivery": "dl_1",
+            "outcome": "done",
+            "durationMs": {
+              "$range": [0, 2000]
+            }
+          }
+        ]
+      },
+      "within": [850, 3000]
+    }
+  ],
+  "observe": [
+    {
+      "hello": "i_conformance01"
+    },
+    {
+      "gap": "evt_0001"
+    },
+    {
+      "event": "evt_0002",
+      "attempt": 1
+    }
+  ]
+}

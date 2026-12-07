@@ -1,0 +1,93 @@
+{
+  "protocol": "1.1",
+  "name": "extend/lease-fallback",
+  "about": "Without a timeout in the hello, the delivery's leaseMs is the timeout.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "receipts": true,
+      "instance": "i_conformance01"
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "sleep": 900
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {
+        "expect": {
+          "query": {
+            "receipts": "1",
+            "instance": "i_conformance01"
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "hello",
+        "instance": "i_conformance01",
+        "subscriber": "workers",
+        "mode": "one",
+        "receipts": null,
+        "prefetch": null
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        },
+        "delivery": {
+          "id": "dl_1",
+          "attempt": 1,
+          "leaseMs": 1200
+        }
+      }
+    },
+    {
+      "receive": {
+        "type": "extend",
+        "deliveries": [
+          {
+            "delivery": "dl_1"
+          }
+        ]
+      },
+      "within": [500, 1400]
+    },
+    {
+      "receive": {
+        "type": "receipts",
+        "receipts": [
+          {
+            "delivery": "dl_1",
+            "outcome": "done",
+            "durationMs": {
+              "$range": [850, 2500]
+            }
+          }
+        ]
+      },
+      "within": [1000, 3300]
+    }
+  ],
+  "observe": [
+    {
+      "event": "evt_0001",
+      "attempt": 1
+    }
+  ]
+}

@@ -62,7 +62,7 @@ import { Fanout, type StreamSession } from "./stream";
  *   GET  /health                       liveness
  *   POST <hook path>                   a provider's delivery (the mode's template, e.g. /hooks/:source)
  *   GET  /api/v1/stream                the event stream (SSE; WebSocket through `openStream`)
- *   GET  /t/<tenant>/stream            the same, where a `multi` instance's subscribers connect out
+ *   GET  /t/<tenant>/api/v1/stream     the same, where a `multi` instance's subscribers connect out
  *   *    /api/v1/...                   the management API (`briefkasten/api`)
  *   GET  /device                       where a device sign-in sends a person
  *

@@ -1,0 +1,117 @@
+{
+  "protocol": "1.1",
+  "name": "receipts/batch-100",
+  "about": "250 outcomes owed when a connection opens go first, in messages of at most 100: 100, 100, 50.",
+  "transports": ["websocket", "sse"],
+  "timeoutMs": 20000,
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "receipts": true,
+      "instance": "i_conformance01",
+      "concurrency": 300,
+      "reconnectDelayMs": 4000
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "sleep": 1500
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {
+        "expect": {
+          "query": {
+            "receipts": "1",
+            "instance": "i_conformance01"
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "hello",
+        "instance": "i_conformance01",
+        "subscriber": "workers",
+        "mode": "one",
+        "receipts": {
+          "timeoutMs": 60000,
+          "errors": true,
+          "retryMs": 10000
+        },
+        "prefetch": null
+      }
+    },
+    {
+      "repeat": {
+        "times": 250,
+        "steps": [
+          {
+            "send": {
+              "type": "event",
+              "event": {
+                "$event": "evt_0001",
+                "id": "evt_r{n}"
+              },
+              "delivery": {
+                "id": "dl_{n}",
+                "attempt": 1,
+                "leaseMs": 60000
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "drop": true
+    },
+    {
+      "accept": {
+        "after": {
+          "minMs": 1900,
+          "maxMs": 6500
+        }
+      }
+    },
+    {
+      "receive": {
+        "type": "receipts",
+        "receipts": {
+          "$len": 100
+        }
+      },
+      "within": [0, 3000]
+    },
+    {
+      "receive": {
+        "type": "receipts",
+        "receipts": {
+          "$len": 100
+        }
+      },
+      "within": [0, 3000]
+    },
+    {
+      "receive": {
+        "type": "receipts",
+        "receipts": {
+          "$len": 50
+        }
+      },
+      "within": [0, 3000]
+    }
+  ],
+  "observe": {
+    "$len": 250
+  }
+}

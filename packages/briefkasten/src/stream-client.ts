@@ -149,7 +149,7 @@ export function webSocketConnector(Socket: WebSocketClass = globalThis.WebSocket
 }
 
 export interface StreamOptions {
-  /** The stream's URL: `<instance>/api/v1/stream`, or `<instance>/t/<tenant>/stream`. */
+  /** The stream's URL: `<base>/api/v1/stream`, where the base is the instance, or `<instance>/t/<tenant>` on a `multi` one. */
   readonly url: string;
   readonly token?: string | undefined;
   /** Default `sse`. */

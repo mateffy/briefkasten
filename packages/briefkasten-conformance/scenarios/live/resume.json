@@ -1,0 +1,97 @@
+{
+  "protocol": "1.1",
+  "name": "live/resume",
+  "about": "A stream the gateway closes (its subscriber's policy changed, and back) resumes after the last event: one posted meanwhile is not missed.",
+  "transports": ["websocket", "sse"],
+  "live": true,
+  "gateway": {
+    "delivery": {
+      "mode": "all",
+      "receipts": null
+    }
+  },
+  "timeoutMs": 30000,
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "reconnectDelayMs": 500
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "connected": 1
+    },
+    {
+      "post": {
+        "event": "deploy.started",
+        "target": "main"
+      },
+      "as": "a"
+    },
+    {
+      "wait": 300
+    },
+    {
+      "api": {
+        "call": "tokens.update",
+        "input": {
+          "id": "workers",
+          "delivery": {
+            "mode": "one",
+            "strategy": {
+              "kind": "round-robin"
+            },
+            "prefetch": null,
+            "receipts": null
+          }
+        }
+      }
+    },
+    {
+      "api": {
+        "call": "tokens.update",
+        "input": {
+          "id": "workers",
+          "delivery": {
+            "mode": "all",
+            "receipts": null
+          }
+        }
+      }
+    },
+    {
+      "post": {
+        "event": "deploy.finished",
+        "target": "main"
+      },
+      "as": "b"
+    },
+    {
+      "connected": 2
+    },
+    {
+      "wait": 800
+    }
+  ],
+  "observe": [
+    {
+      "event": "$id:a"
+    },
+    {
+      "event": "$id:b"
+    }
+  ]
+}

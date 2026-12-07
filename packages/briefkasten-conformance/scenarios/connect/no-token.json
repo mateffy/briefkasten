@@ -1,0 +1,38 @@
+{
+  "protocol": "1.0",
+  "name": "connect/no-token",
+  "about": "connect() without a token (an environment variable nobody set) refuses at once with unauthorized, and makes no connection attempt.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "token": null
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "final": true
+    }
+  },
+  "script": [
+    {
+      "silence": 800
+    }
+  ],
+  "observe": [
+    {
+      "error": {
+        "code": "unauthorized",
+        "final": true
+      }
+    }
+  ]
+}

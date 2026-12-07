@@ -1,0 +1,38 @@
+{
+  "protocol": "1.1",
+  "name": "connect/bad-instance",
+  "about": "An instance id outside 1-64 of A-Z a-z 0-9 . _ - is refused by the client itself (bad_request), with no connection attempt.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "instance": "not a valid id!"
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "final": true
+    }
+  },
+  "script": [
+    {
+      "silence": 800
+    }
+  ],
+  "observe": [
+    {
+      "error": {
+        "code": "bad_request",
+        "final": true
+      }
+    }
+  ]
+}

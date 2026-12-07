@@ -57,7 +57,7 @@ function creates(request: Request): boolean {
 
 function isStream(request: Request): boolean {
   const path = pathOf(request);
-  return path === STREAM_PATH || /^\/t\/[^/]+\/stream$/.test(path);
+  return path === STREAM_PATH || /^\/t\/[^/]+\/api\/v1\/stream$/.test(path);
 }
 
 function isUpgrade(request: Request): boolean {

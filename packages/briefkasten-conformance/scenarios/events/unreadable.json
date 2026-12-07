@@ -1,0 +1,65 @@
+{
+  "protocol": "1.0",
+  "name": "events/unreadable",
+  "about": "Frames the client cannot read (not JSON, an event without its fields, a message type it does not know) and SSE comments are skipped; the stream goes on.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport"
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {}
+    },
+    {
+      "send": {
+        "raw": "this is not json"
+      }
+    },
+    {
+      "send": {
+        "raw": "{\"type\":\"event\",\"event\":{\"id\":\"x\"}}"
+      }
+    },
+    {
+      "send": {
+        "raw": "{\"type\":\"from-the-future\",\"x\":1}"
+      }
+    },
+    {
+      "send": {
+        "heartbeat": true
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        }
+      }
+    },
+    {
+      "wait": 800
+    }
+  ],
+  "observe": [
+    {
+      "event": "evt_0001"
+    }
+  ]
+}

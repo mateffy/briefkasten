@@ -1,0 +1,44 @@
+{
+  "protocol": "1.1",
+  "name": "final/receipts-required-http",
+  "about": "A stream refused with receipts_required (400) ends the client: no reconnect. On a WebSocket the refused upgrade is followed by the HTTP probe, which gets the refusal.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "reconnectDelayMs": 100
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "final": true
+    }
+  },
+  "script": [
+    {
+      "refuse": {
+        "status": 400,
+        "code": "receipts_required"
+      }
+    },
+    {
+      "silence": 1500
+    }
+  ],
+  "observe": [
+    {
+      "error": {
+        "code": "receipts_required",
+        "final": true
+      }
+    }
+  ]
+}

@@ -6,6 +6,7 @@
 export { Login, sessionVerifier, signedVerifier, staticVerifier } from "./auth";
 export { pulledConfigSource, storeConfigSource } from "./config-store";
 export { createGateway } from "./gateway";
+export { bearerOf } from "./http";
 export type { Gateway, GatewayDeps, HookInfo, StreamOpening } from "./gateway";
 export { Budget, RateLimiter } from "./limits";
 export { cloudflareMailer, consoleMailer, resendMailer } from "./mail";

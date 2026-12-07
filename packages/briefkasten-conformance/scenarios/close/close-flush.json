@@ -1,0 +1,96 @@
+{
+  "protocol": "1.1",
+  "name": "close/close-flush",
+  "about": "close() takes no more events, waits for the running handlers, sends their receipts, and only then closes the connection.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "receipts": true,
+      "drainMs": 5000
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "sleep": 800
+          },
+          {
+            "record": "finished"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "ms": 300
+    }
+  },
+  "script": [
+    {
+      "accept": {
+        "expect": {
+          "query": {
+            "receipts": "1"
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "hello",
+        "instance": "i_conformance01",
+        "subscriber": "workers",
+        "mode": "one",
+        "receipts": {
+          "timeoutMs": 60000,
+          "errors": true,
+          "retryMs": 10000
+        },
+        "prefetch": null
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        },
+        "delivery": {
+          "id": "dl_1",
+          "attempt": 1,
+          "leaseMs": 60000
+        }
+      }
+    },
+    {
+      "receive": {
+        "type": "receipts",
+        "receipts": [
+          {
+            "delivery": "dl_1",
+            "outcome": "done",
+            "durationMs": {
+              "$range": [750, 2500]
+            }
+          }
+        ]
+      },
+      "within": [700, 3000]
+    },
+    {
+      "closed": {
+        "within": [0, 2500]
+      }
+    }
+  ],
+  "observe": [
+    {
+      "event": "evt_0001",
+      "attempt": 1
+    },
+    {
+      "record": "finished"
+    }
+  ]
+}

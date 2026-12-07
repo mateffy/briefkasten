@@ -356,7 +356,7 @@ describe("the stream", () => {
     });
   });
 
-  it("sends an admin everything of the tenant it names, and a tenant's own stream at /t/<tenant>/stream", async () => {
+  it("sends an admin everything of the tenant it names, and a tenant's own stream at /t/<tenant>/api/v1/stream", async () => {
     const world = await multi();
     const controller = new AbortController();
     const admin = await world.gateway.fetch(
@@ -366,7 +366,7 @@ describe("the stream", () => {
       }),
     );
     const subscriber = await world.gateway.publicFetch(
-      new Request("http://gateway.test/t/t_acme/stream?since=", {
+      new Request("http://gateway.test/t/t_acme/api/v1/stream?since=", {
         headers: { authorization: "Bearer acme-sub" },
         signal: controller.signal,
       }),
@@ -386,7 +386,7 @@ describe("the stream", () => {
     expect(delivered[0]).toMatchObject({ kind: "event", event: { target: "a" } });
     const personalWorld = await personal();
     const notServed = await personalWorld.gateway.publicFetch(
-      new Request("http://gateway.test/t/default/stream", {
+      new Request("http://gateway.test/t/default/api/v1/stream", {
         headers: { authorization: "Bearer sub-token" },
       }),
     );

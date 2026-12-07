@@ -7,6 +7,15 @@ import { BriefkastenEvent } from "./events";
  * gateway no longer keeps (it should re-read the current state from the provider).
  */
 
+/**
+ * The protocol's version: the major follows the WebSocket subprotocol (`briefkasten.v1`) and rises
+ * only with a breaking change; the minor rises with every additive one. 1.0 is the stream, gaps
+ * and resume; 1.1 adds delivery modes and receipts. Every client library claims the version it
+ * speaks, and the conformance suite (`@briefkasten/conformance`) holds it to that version's
+ * scenarios.
+ */
+export const PROTOCOL_VERSION = "1.1";
+
 export const STREAM_PATH = "/api/v1/stream";
 /** The WebSocket subprotocol. */
 export const WS_PROTOCOL = "briefkasten.v1";

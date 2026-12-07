@@ -388,7 +388,7 @@ describe("a served instance", () => {
     await expect(
       serveInstance({ configPath: path, log: () => undefined, port: taken, webhookPort: blocked }),
     ).rejects.toThrow("EADDRINUSE");
-    const socket = new WebSocket(`ws://127.0.0.1:${blocked}/t/t_none/stream`, ["bearer.a"]);
+    const socket = new WebSocket(`ws://127.0.0.1:${blocked}/t/t_none/api/v1/stream`, ["bearer.a"]);
     expect(
       await new Promise<string>((resolve) => {
         socket.addEventListener("error", () => resolve("refused"));
@@ -458,7 +458,7 @@ describe("a tenant's WebSocket streams", () => {
         LOCAL,
         tenant,
       );
-      const socket = new WebSocket(`ws://127.0.0.1:${server.port}/t/${tenant}/stream`, [
+      const socket = new WebSocket(`ws://127.0.0.1:${server.port}/t/${tenant}/api/v1/stream`, [
         "briefkasten.v1",
         `bearer.${token}`,
       ]);

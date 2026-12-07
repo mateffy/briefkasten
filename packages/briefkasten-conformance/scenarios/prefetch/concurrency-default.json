@@ -1,0 +1,80 @@
+{
+  "protocol": "1.1",
+  "name": "prefetch/concurrency-default",
+  "about": "With receipts, neither concurrency nor prefetch: 10 at once.",
+  "transports": ["websocket", "sse"],
+  "summary": {
+    "maxConcurrent": 10
+  },
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "receipts": true
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "sleep": 150
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {}
+    },
+    {
+      "send": {
+        "type": "hello",
+        "instance": "i_conformance01",
+        "subscriber": "workers",
+        "mode": "one",
+        "receipts": {
+          "timeoutMs": 60000,
+          "errors": true,
+          "retryMs": 10000
+        },
+        "prefetch": null
+      }
+    },
+    {
+      "repeat": {
+        "times": 12,
+        "steps": [
+          {
+            "send": {
+              "type": "event",
+              "event": {
+                "$event": "evt_0001",
+                "id": "evt_r{n}"
+              },
+              "delivery": {
+                "id": "dl_{n}",
+                "attempt": 1,
+                "leaseMs": 60000
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "receive": {
+        "type": "receipts",
+        "receipts": {
+          "$len": 12
+        }
+      },
+      "within": [1000, 4000]
+    }
+  ],
+  "observe": {
+    "$len": 12
+  }
+}

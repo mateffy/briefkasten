@@ -162,7 +162,7 @@ describe("the human output", () => {
       scopes: ["read", "write"],
       createdAt: "t",
     };
-    const stream = "https://hooks.example.com/t/t_1/stream";
+    const stream = "https://hooks.example.com/t/t_1/api/v1/stream";
     expect(
       show(spec("token", "create"), { ...token, token: "bk_sub_1", streamUrl: stream }),
     ).toEqual([

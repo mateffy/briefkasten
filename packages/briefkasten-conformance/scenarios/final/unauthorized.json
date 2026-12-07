@@ -1,0 +1,44 @@
+{
+  "protocol": "1.0",
+  "name": "final/unauthorized",
+  "about": "A 401 ends the client with unauthorized: no reconnect.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "reconnectDelayMs": 100
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "final": true
+    }
+  },
+  "script": [
+    {
+      "refuse": {
+        "status": 401,
+        "code": "unauthorized"
+      }
+    },
+    {
+      "silence": 1500
+    }
+  ],
+  "observe": [
+    {
+      "error": {
+        "code": "unauthorized",
+        "final": true
+      }
+    }
+  ]
+}

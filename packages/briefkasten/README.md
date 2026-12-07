@@ -57,10 +57,18 @@ mode `one`, the gateway keeps the group's place instead; see below).
 | `since`     | Start after this event id, for example the last one you stored with `onEvent` |
 | `onEvent`   | Runs after each handled event                                                 |
 | `transport` | `websocket`, `sse`, or `auto` (the default: a WebSocket, else SSE)            |
+| `onGap`     | Events after this id were missed: the gateway no longer had them              |
+| `onHello`   | The gateway's hello (a subscriber in mode `one` or with receipts)             |
+| `pingMs`    | How often a WebSocket says `ping` (30 000 by default)                         |
+
+On a multi-tenant gateway the URL is the tenant's base, `https://gateway.example/t/acme`: every
+stream is `<url>/api/v1/stream`. An `instance` that is not 1–64 of `A-Z a-z 0-9 . _ -` is refused
+at once (`bad_request`).
 
 A refused token, or a tenant that was suspended or deleted, ends the connection with a
 `BriefkastenError` (`unauthorized`, `tenant_suspended`, `not_found`), which the `error` handlers
-receive. `await inbox.close()` stops it: it takes no more events, lets the running handlers
+receive, and `inbox.closed` resolves with it (with nothing after `close()`), so a process can
+exit on it: `const ended = await inbox.closed; if (ended) process.exit(1)`. `await inbox.close()` stops it: it takes no more events, lets the running handlers
 finish (at most `drainMs`, 10 s by default), sends their receipts, then closes the connection.
 
 ## Delivery modes and receipts

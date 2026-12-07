@@ -179,6 +179,76 @@ describe("connect()", () => {
     expect(new URL(given.opened[0] ?? "").searchParams.get("instance")).toBe("worker-2");
   });
 
+  it("says by closed what it ended on: the final refusal, or nothing after close()", async () => {
+    const refused = connect({
+      url: "https://inbox.example",
+      token: "t",
+      transport: "websocket",
+      connect: gateway([socket([], 4403)]).connect,
+    });
+    refused.on("error", () => undefined);
+    expect(await refused.closed).toMatchObject({ code: "tenant_suspended" });
+    const broken: StreamSocket = {
+      send: () => undefined,
+      close: () => undefined,
+      messages: (async function* () {
+        yield* [];
+        throw new Error("the socket broke");
+      })(),
+      closeCode: () => undefined,
+    };
+    const odd = connect({
+      url: "https://inbox.example",
+      token: "t",
+      transport: "websocket",
+      connect: gateway([broken]).connect,
+    });
+    odd.on("error", () => undefined);
+    expect(await odd.closed).toMatchObject({ code: "bad_request", message: "the socket broke" });
+    const closing = connect({ url: "https://inbox.example", token: "t", connect: gateway([]).connect });
+    await closing.close();
+    expect(await closing.closed).toBeUndefined();
+  });
+
+  it("refuses an instance id the gateway would refuse, at once", () => {
+    expect(() =>
+      connect({ url: "https://inbox.example", token: "t", instance: "not valid!" }),
+    ).toThrow(expect.objectContaining({ code: "bad_request" }));
+  });
+
+  it("tells the hello and a gap, and says ping as often as asked", async () => {
+    const sent: string[] = [];
+    const items = messageInbox();
+    const hello = {
+      instance: "i1",
+      subscriber: "w",
+      mode: "one" as const,
+      receipts: null,
+      prefetch: null,
+    };
+    items.push(encodeWs({ kind: "hello", hello }));
+    items.push(encodeWs({ kind: "gap", since: "e1" }));
+    const seen: unknown[] = [];
+    const inbox = connect({
+      url: "https://inbox.example",
+      token: "t",
+      transport: "websocket",
+      pingMs: 5,
+      onHello: (each) => seen.push(each.instance),
+      onGap: (since) => seen.push(since),
+      connect: () =>
+        Promise.resolve({
+          send: (text) => sent.push(text),
+          close: () => items.end(),
+          messages: items.messages,
+          closeCode: items.closeCode,
+        }),
+    });
+    await until(() => seen.length === 2 && sent.includes("ping"));
+    await inbox.close();
+    expect(seen).toEqual(["i1", "e1"]);
+  });
+
   it("closes when its signal aborts", async () => {
     const server = gateway([]);
     const controller = new AbortController();

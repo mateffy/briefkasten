@@ -12,8 +12,8 @@ import { INSTANCE, OBJECT_HEADER } from "./tenant";
  * handler as on Node) serves it:
  *
  *   POST /t/<tenant>/hooks/<project>/<source>   a provider's delivery (size and rate checked here first)
- *   GET  /t/<tenant>/stream                     the event stream (SSE, or a WebSocket upgrade)
- *   POST /t/<tenant>/stream/receipts            an SSE client's delivery receipts
+ *   GET  /t/<tenant>/api/v1/stream              the event stream (SSE, or a WebSocket upgrade)
+ *   POST /t/<tenant>/api/v1/stream/receipts     an SSE client's delivery receipts
  *   *    /api/v1/tenants/<tenant>[/config]     an admin's change to one tenant, or its pushed config
  *   *    /api/v1/…  with `Briefkasten-Tenant`   an admin's call on a tenant's endpoints (the only way:
  *                                               there are no `/tenants/<tenant>/…` copies of them)
@@ -234,16 +234,16 @@ export function createWorker(options: WorkerOptions = {}): WorkerHandler {
         ...(env.VERSION === undefined ? {} : { version: env.VERSION }),
       });
     }
-    const addressed = /^\/t\/([^/]+)\/(hooks(?:\/.*)?|stream(?:\/receipts)?)$/.exec(path);
+    const addressed = /^\/t\/([^/]+)\/(hooks(?:\/.*)?|api\/v1\/stream(?:\/receipts)?)$/.exec(path);
     if (addressed !== null) {
       const tenant = tenantName(addressed[1]);
       if (tenant === undefined) {
         return failure(HTTP_NOT_FOUND, "not_found", "no such tenant");
       }
-      if (addressed[2] === "stream/receipts") {
+      if (addressed[2] === "api/v1/stream/receipts") {
         return forward(env, tenant, request, await request.arrayBuffer());
       }
-      return addressed[2] === "stream"
+      return addressed[2] === "api/v1/stream"
         ? forward(env, tenant, request, undefined)
         : hook(env, request, tenant);
     }

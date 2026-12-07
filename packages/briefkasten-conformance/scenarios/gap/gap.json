@@ -1,0 +1,56 @@
+{
+  "protocol": "1.0",
+  "name": "gap/gap",
+  "about": "A gap tells the app the events after since were missed; the events after it come as usual.",
+  "transports": ["websocket", "sse"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "since": "evt_0001",
+      "onGap": true
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {}
+    },
+    {
+      "send": {
+        "type": "gap",
+        "since": "evt_0001"
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0002"
+        }
+      }
+    },
+    {
+      "wait": 800
+    }
+  ],
+  "observe": [
+    {
+      "gap": "evt_0001"
+    },
+    {
+      "event": "evt_0002"
+    }
+  ]
+}

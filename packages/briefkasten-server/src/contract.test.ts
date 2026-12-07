@@ -21,7 +21,7 @@ const TestAnswer = z.object({ event: z.object({ id: z.string() }) });
 
 const FIXTURE = join(import.meta.dirname, "contract", "data-plane.fixture.json");
 /** The fixture's content (canonical JSON), the same in briefkasten cloud's copy and its test. */
-const FIXTURE_SHA256 = "e79057098949527c689c2817acd46ace977de99527d114bcc2ab0c12da07edb0";
+const FIXTURE_SHA256 = "60932a999fc47735a52fd353e3de3179ac0effdf227bc9957498283b0629db10";
 const TENANT = "t_hyc93ahxacw4";
 const ADMIN_TOKEN = "admin-token";
 const SUBSCRIBER_TOKEN = "bk_sub_0123456789abcdefghijABCDEFGHIJ0123456789";
@@ -371,7 +371,7 @@ describe("the data plane's contract with a control plane", () => {
       testSigningKey: TEST_SIGNING_KEY,
       verifyKeys: { k1: keys.publicKey },
       hookUrl: `https://hooks.example.com/t/${TENANT}/hooks/acme-shop/ci`,
-      streamUrl: `https://hooks.example.com/t/${TENANT}/stream`,
+      streamUrl: `https://hooks.example.com/t/${TENANT}/api/v1/stream`,
       exchanges: sent,
     };
     if (process.env["BRIEFKASTEN_CONTRACT_WRITE"] === "1") {

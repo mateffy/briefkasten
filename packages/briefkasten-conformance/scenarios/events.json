@@ -1,0 +1,126 @@
+{
+  "evt_0001": {
+    "id": "evt_0001",
+    "tenant": "t_conformance",
+    "project": "acme-shop",
+    "adapter": "generic",
+    "source": "ci",
+    "target": "acme/shop:main",
+    "event": "deploy.started",
+    "at": "2026-12-03T10:00:01.000Z",
+    "body": {
+      "n": 1
+    }
+  },
+  "evt_0002": {
+    "id": "evt_0002",
+    "tenant": "t_conformance",
+    "project": "acme-shop",
+    "adapter": "generic",
+    "source": "ci",
+    "target": "acme/shop:main",
+    "event": "deploy.finished",
+    "at": "2026-12-03T10:00:02.000Z",
+    "body": {
+      "n": 2
+    }
+  },
+  "evt_0003": {
+    "id": "evt_0003",
+    "tenant": "t_conformance",
+    "project": "acme-shop",
+    "adapter": "generic",
+    "source": "ci",
+    "target": "acme/shop:main",
+    "event": "deploy.failed",
+    "at": "2026-12-03T10:00:03.000Z",
+    "body": {
+      "n": 3
+    }
+  },
+  "evt_0004": {
+    "id": "evt_0004",
+    "tenant": "t_conformance",
+    "project": "acme-shop",
+    "adapter": "generic",
+    "source": "ci",
+    "target": "acme/shop:main",
+    "event": "push",
+    "at": "2026-12-03T10:00:04.000Z",
+    "body": {
+      "n": 4
+    }
+  },
+  "evt_0005": {
+    "id": "evt_0005",
+    "tenant": "t_conformance",
+    "project": "acme-shop",
+    "adapter": "generic",
+    "source": "ci",
+    "target": "acme/shop:main",
+    "event": "issue.opened",
+    "at": "2026-12-03T10:00:05.000Z",
+    "body": {
+      "n": 5
+    }
+  },
+  "evt_0006": {
+    "id": "evt_0006",
+    "tenant": "t_conformance",
+    "project": "acme-shop",
+    "adapter": "generic",
+    "source": "ci",
+    "target": "acme/shop:main",
+    "event": "issue.closed",
+    "at": "2026-12-03T10:00:06.000Z",
+    "body": {
+      "n": 6
+    }
+  },
+  "evt_0007": {
+    "id": "evt_0007",
+    "tenant": "t_conformance",
+    "project": "acme-shop",
+    "adapter": "github",
+    "source": "gh",
+    "target": "acme/shop:pull:12",
+    "event": "pull_request.opened",
+    "at": "2026-12-03T10:00:07.000Z",
+    "body": {
+      "number": 12
+    }
+  },
+  "evt_0008": {
+    "id": "evt_0008",
+    "tenant": "t_conformance",
+    "project": "acme-shop",
+    "adapter": "generic",
+    "source": "ci",
+    "target": "acme/shop:main",
+    "event": "deploy.finished",
+    "at": "2026-12-03T10:00:08.000Z",
+    "body": {
+      "status": "succeeded",
+      "nested": {
+        "list": [1, "two", null]
+      }
+    },
+    "test": true,
+    "sizeBytes": 22,
+    "verification": {
+      "ok": true,
+      "method": "generic",
+      "reason": null
+    },
+    "held": false,
+    "deliveries": {
+      "delivered": 0,
+      "failed": 0,
+      "pending": 0
+    },
+    "latencyMs": null,
+    "somethingNew": {
+      "added": "in a later gateway"
+    }
+  }
+}
