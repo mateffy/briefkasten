@@ -276,6 +276,8 @@ export class Wire extends Transcript {
   named: string | undefined;
   /** The next receipts POST is refused with this. */
   refuseReceipts: { readonly status: number; readonly code: string } | undefined;
+  /** The next receipts POST is answered this many milliseconds late (its messages count at once). */
+  slowReceipts: number | undefined;
   /** Whether the script still runs: later messages are not queued. */
   running = true;
   private readonly held = new Set<{ destroy(): void }>();
@@ -428,6 +430,12 @@ export class Wire extends Transcript {
     }
     for (const message of parsed.data.messages) {
       this.receive(JSON.stringify(message), "POST");
+    }
+    const slow = this.slowReceipts ?? 0;
+    this.slowReceipts = undefined;
+    if (slow > 0) {
+      this.log(`→ receipts POST answered in ${slow} ms`);
+      await new Promise((resolve) => setTimeout(resolve, slow));
     }
     response.writeHead(204).end();
   }

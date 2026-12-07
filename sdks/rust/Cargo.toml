@@ -1,0 +1,59 @@
+[package]
+name = "briefkasten"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "The briefkasten client: receive verified webhook events from a briefkasten gateway over a WebSocket or SSE, with delivery receipts."
+license = "MIT"
+repository = "https://github.com/mateffy/briefkasten"
+homepage = "https://briefkasten.fabrik.computer"
+documentation = "https://docs.rs/briefkasten"
+readme = "README.md"
+keywords = ["webhooks", "websocket", "sse", "events", "briefkasten"]
+categories = ["network-programming", "web-programming::websocket", "asynchronous"]
+
+[features]
+default = ["rustls"]
+# TLS for https:// and wss:// gateways. The HTTP client and the WebSocket share one configuration,
+# so both always trust the same roots. rustls with the webpki roots (the default), rustls with the
+# platform's roots, or the platform's own TLS (OpenSSL, Secure Transport, SChannel). With none,
+# only http:// gateways work.
+rustls = ["__rustls", "dep:webpki-roots"]
+rustls-native-roots = ["__rustls", "dep:rustls-native-certs"]
+native-tls = ["dep:native-tls", "reqwest/native-tls", "tokio-tungstenite/native-tls"]
+# RedisIdempotency, the idempotency store of every instance that shares a Redis.
+redis = ["dep:redis"]
+# Not for use: what both rustls features share.
+__rustls = ["dep:rustls", "reqwest/rustls-no-provider", "tokio-tungstenite/rustls-tls-webpki-roots"]
+
+[dependencies]
+futures-util = { version = "0.3.31", default-features = false, features = ["std", "sink"] }
+native-tls = { version = "0.2.14", optional = true }
+redis = { version = "1.0", default-features = false, features = ["aio", "tokio-comp", "script"], optional = true }
+reqwest = { version = "0.13", default-features = false, features = ["stream"] }
+rustls = { version = "0.23.31", default-features = false, features = ["aws_lc_rs", "std", "tls12"], optional = true }
+rustls-native-certs = { version = "0.8.1", optional = true }
+serde = { version = "1.0.219", features = ["derive"] }
+serde_json = "1.0.140"
+thiserror = "2.0.12"
+tokio = { version = "1.47", features = ["rt", "time", "sync", "macros", "net"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect"] }
+tokio-util = { version = "0.7.15", default-features = false }
+tracing = { version = "0.1.41", default-features = false, features = ["std"] }
+url = "2.5.4"
+webpki-roots = { version = "1.0.2", optional = true }
+
+[dev-dependencies]
+libtest-mimic = "0.8.1"
+# redis-test's async mock needs a runtime of redis's, also when the redis feature is off.
+redis = { version = "1.0", default-features = false, features = ["tokio-comp"] }
+redis-test = { version = "1.0", features = ["aio"] }
+tokio = { version = "1.47", features = ["full", "test-util"] }
+
+[[test]]
+name = "conformance"
+harness = false
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

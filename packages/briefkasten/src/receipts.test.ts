@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import { describe, expect, it } from "vitest";
 import type { ClientMessage, Hello } from "./protocol";
 import {
@@ -49,6 +50,19 @@ function fakeClock(): Clock & { advance(ms: number): Promise<void>; timers(): nu
       await new Promise((resolve) => setTimeout(resolve, 0));
     },
     timers: () => timers.filter((timer) => timer.live).length,
+  };
+}
+
+/** A send held until the test opens it: a slow connection. */
+function gate(): { wait(): Promise<void>; open(): void } {
+  const waiting: (() => void)[] = [];
+  return {
+    wait: () => new Promise<void>((resolve) => waiting.push(resolve)),
+    open: () => {
+      for (const each of waiting) {
+        each();
+      }
+    },
   };
 }
 
@@ -134,6 +148,54 @@ describe("the outbox", () => {
     expect(untold.pending()).toBe(1);
   });
 
+  it("sends what was owed when a flush started; what comes meanwhile waits for its own flush", async () => {
+    const clock = fakeClock();
+    const outbox = new Outbox(clock);
+    const sent: ClientMessage[] = [];
+    const answer = gate();
+    await outbox.attach((message) => {
+      sent.push(message);
+      return message.type === "receipts" && sent.length === 1 ? answer.wait() : Promise.resolve();
+    });
+    const first = outbox.receipt({ delivery: "dl_1", outcome: "done", durationMs: 1 }, true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // While the first send is on its way (a slow POST), a receipt comes.
+    await outbox.receipt({ delivery: "dl_2", outcome: "done", durationMs: 1 });
+    answer.open();
+    await first;
+    expect(sent).toHaveLength(1);
+    expect(outbox.pending()).toBe(1);
+    await clock.advance(FLUSH_MS);
+    expect(
+      sent.map((each) => (each.type === "receipts" ? each.receipts[0]?.delivery : "")),
+    ).toEqual(["dl_1", "dl_2"]);
+    expect(outbox.pending()).toBe(0);
+  });
+
+  it("removes what it sent by identity, though the cap dropped the oldest meanwhile", async () => {
+    const outbox = new Outbox(fakeClock());
+    const answer = gate();
+    const sent: string[] = [];
+    await outbox.attach((message) => {
+      sent.push(
+        ...(message.type === "receipts" ? message.receipts.map((each) => each.delivery) : []),
+      );
+      return sent.length === 1 ? answer.wait() : Promise.resolve();
+    });
+    const first = outbox.receipt({ delivery: "dl_0", outcome: "done", durationMs: 1 }, true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    for (let index = 1; index <= 1000; index += 1) {
+      void outbox.receipt({ delivery: `dl_${index}`, outcome: "done", durationMs: 1 });
+    }
+    answer.open();
+    await first;
+    await outbox.flush();
+    // dl_0 was sent while the cap dropped it from the queue: every other one went too, once.
+    expect(outbox.pending()).toBe(0);
+    expect(sent).toHaveLength(1001);
+    expect(new Set(sent).size).toBe(1001);
+  });
+
   it("runs on the system clock", async () => {
     const outbox = new Outbox();
     let sent = 0;
@@ -157,6 +219,26 @@ describe("the tracker", () => {
     delivered?.nack();
     expect(delivered?.delivery).toBeNull();
     expect(delivered?.settled()).toBe(false);
+  });
+
+  it("adds no listener to the closing signal for an event without a delivery", () => {
+    const tracker = new Tracker();
+    const closing = new AbortController();
+    for (let index = 0; index < 10_000; index += 1) {
+      expect(tracker.track({ id: `e${index}` }, undefined, closing.signal)?.signal).toBe(
+        closing.signal,
+      );
+    }
+    expect(getEventListeners(closing.signal, "abort")).toHaveLength(0);
+    const held = tracker.track(
+      { id: "d" },
+      { id: "dl_d", attempt: 1, leaseMs: 1000 },
+      closing.signal,
+    );
+    expect(getEventListeners(closing.signal, "abort")).toHaveLength(1);
+    held?.ack();
+    expect(getEventListeners(closing.signal, "abort")).toHaveLength(0);
+    tracker.close();
   });
 
   it("acks with the duration, and answers a redelivery of a done event at once", async () => {

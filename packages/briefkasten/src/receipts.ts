@@ -122,22 +122,42 @@ export class Outbox {
     return this.sending;
   }
 
+  /**
+   * Sends what was owed when the flush started, and only that: what is queued while a send is
+   * on its way (a slow receipts POST) waits for its own flush (its timer, the 50th outcome, an
+   * urgent failure), so a slow connection does not turn batching off.
+   */
   private async sendOwed(): Promise<void> {
     this.timer?.();
     this.timer = undefined;
-    while (this.sender !== undefined && this.receipts.length > 0) {
-      const batch = this.receipts.slice(0, MAX_BATCH);
+    const receipts = new Set(this.receipts);
+    const extensions = new Set(this.extensions);
+    for (;;) {
+      const batch = this.receipts.filter((each) => receipts.has(each)).slice(0, MAX_BATCH);
+      if (this.sender === undefined || batch.length === 0) {
+        break;
+      }
       if (!(await this.send(this.sender, { type: "receipts", receipts: batch }))) {
         return;
       }
-      this.receipts = this.receipts.slice(batch.length);
+      // Sent: they go, whatever came (or was dropped past the cap) meanwhile.
+      for (const each of batch) {
+        receipts.delete(each);
+      }
+      this.receipts = this.receipts.filter((each) => !batch.includes(each));
     }
-    while (this.sender !== undefined && this.extensions.length > 0) {
-      const batch = this.extensions.slice(0, MAX_BATCH);
+    for (;;) {
+      const batch = this.extensions.filter((each) => extensions.has(each)).slice(0, MAX_BATCH);
+      if (this.sender === undefined || batch.length === 0) {
+        return;
+      }
       if (!(await this.send(this.sender, { type: "extend", deliveries: batch }))) {
         return;
       }
-      this.extensions = this.extensions.slice(batch.length);
+      for (const each of batch) {
+        extensions.delete(each);
+      }
+      this.extensions = this.extensions.filter((each) => !batch.includes(each));
     }
   }
 
@@ -265,16 +285,12 @@ export class Tracker {
     delivery: DeliveryInfo | undefined,
     closing: AbortSignal,
   ): Delivered<Event> | undefined {
-    const abort = new AbortController();
-    const onClose = (): void => {
-      abort.abort(closing.reason);
-    };
-    closing.addEventListener("abort", onClose);
     if (delivery === undefined) {
+      // Nothing to revoke or time out: the client's closing is its signal (no listener each).
       return {
         event,
         delivery: null,
-        signal: abort.signal,
+        signal: closing,
         ack: () => undefined,
         nack: () => undefined,
         settled: () => false,
@@ -283,9 +299,13 @@ export class Tracker {
     this.forgetOld();
     if (this.done.has(event.id)) {
       void this.outbox.receipt({ delivery: delivery.id, outcome: "done", durationMs: 0 });
-      closing.removeEventListener("abort", onClose);
       return undefined;
     }
+    const abort = new AbortController();
+    const onClose = (): void => {
+      abort.abort(closing.reason);
+    };
+    closing.addEventListener("abort", onClose);
     const started = this.clock.now();
     const timeout = this.hello?.receipts?.timeoutMs ?? delivery.leaseMs;
     const maxRunMs = this.options.maxRunMs ?? MAX_RUN_TIMEOUTS * timeout;

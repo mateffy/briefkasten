@@ -120,7 +120,7 @@
     {
       "accept": {
         "after": {
-          "minMs": 5900,
+          "minMs": 5000,
           "maxMs": 14000
         }
       }

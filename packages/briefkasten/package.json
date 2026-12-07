@@ -1,6 +1,6 @@
 {
   "name": "briefkasten",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Webhooks for TypeScript apps: verified, typed events, embedded in your app or streamed from a gateway",
   "keywords": [
     "briefkasten",

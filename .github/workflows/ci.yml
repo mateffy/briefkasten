@@ -27,3 +27,84 @@ jobs:
       # The TypeScript client, the reference, against the built conformance gateway, as every
       # SDK's runner runs it.
       - run: pnpm --filter @briefkasten/conformance run reference
+
+  # The Go SDK (sdks/go): vet, gofmt, staticcheck, its tests with the race detector and the
+  # conformance runner (against the built conformance gateway), and 100% of statements per file.
+  go:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        go: ["1.23", stable]
+    defaults:
+      run:
+        working-directory: sdks/go
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: pnpm --filter "@briefkasten/conformance..." run build
+        working-directory: .
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go }}
+          cache-dependency-path: sdks/go/go.sum
+      - run: go vet ./...
+      - run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: go install honnef.co/go/tools/cmd/staticcheck@latest && staticcheck ./...
+        if: matrix.go == 'stable'
+      - run: go test -race -coverprofile=cover.out ./...
+      - run: go run ./internal/covercheck cover.out
+
+  # The Rust SDK (sdks/rust): rustfmt, clippy, every TLS feature building, its doctests, and its
+  # tests with the conformance runner (against the built conformance gateway): on the MSRV as
+  # they are, on stable under cargo llvm-cov at 100% of lines, functions and regions per file,
+  # which tests/meta.rs checks from the summary.
+  rust:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        rust: ["1.88", stable]
+    defaults:
+      run:
+        working-directory: sdks/rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: pnpm --filter "@briefkasten/conformance..." run build
+        working-directory: .
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sdks/rust
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+        if: matrix.rust == 'stable'
+      - run: |
+          cargo check --all-targets
+          cargo check --no-default-features
+          cargo check --no-default-features --features rustls-native-roots
+          cargo check --no-default-features --features native-tls
+      - run: cargo test --all-features --doc
+      - run: cargo test --no-default-features --features native-tls --lib
+      - run: cargo test --all-features
+        if: matrix.rust != 'stable'
+      - uses: taiki-e/install-action@cargo-llvm-cov
+        if: matrix.rust == 'stable'
+      - run: cargo llvm-cov --all-features --ignore-filename-regex '(_test\.rs|/tests/)' --fail-under-lines 100 --fail-under-functions 100 --fail-under-regions 100 --json --summary-only --output-path target/coverage.json
+        if: matrix.rust == 'stable'
+      - run: BRIEFKASTEN_COVERAGE_JSON=target/coverage.json cargo test --test meta
+        if: matrix.rust == 'stable'

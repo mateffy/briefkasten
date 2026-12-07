@@ -171,10 +171,15 @@ export class Script {
         attempt.kind === "http" ? sseConnection(attempt.response) : wire.openWebSocket(attempt);
       wire.connection = connection;
       wire.log(`→ accepted (${connection.transport})`);
+      const opened = Date.now();
       void (async (): Promise<void> => {
         await connection.ended;
         wire.log("· connection closed");
-        this.ended();
+        // A connection the script closed or dropped ended when it did: a busy gateway notices
+        // the socket's end later, which would make the client's reconnect look early.
+        if (wire.lastEnded < opened) {
+          this.ended();
+        }
       })();
     } else if (step.refuse !== undefined) {
       const refusal = step.refuse;
@@ -240,6 +245,7 @@ export class Script {
         this.stop(name, "a connection", "none");
       }
       wire.log(step.drop === undefined ? `→ close ${step.close?.code ?? ""}` : "→ drop");
+      this.ended();
       if (step.drop === undefined) {
         connection.close(step.close?.code);
       } else {
@@ -271,6 +277,8 @@ export class Script {
         `the text ping within [${low}, ${high}] ms`,
         at === undefined ? "none" : at - began,
       );
+    } else if (step.slowReceipts !== undefined) {
+      wire.slowReceipts = step.slowReceipts;
     } else if (step.repeat !== undefined) {
       wire.log(
         `→ repeat ×${step.repeat.times}: ${JSON.stringify(step.repeat.steps).slice(0, 200)}`,

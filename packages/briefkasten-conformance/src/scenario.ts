@@ -107,6 +107,7 @@ export interface Step {
   readonly closed?: { readonly within?: readonly [number, number] | undefined } | undefined;
   readonly pinged?: { readonly within: readonly [number, number] } | undefined;
   readonly refuseReceipts?: z.infer<typeof Refusal> | undefined;
+  readonly slowReceipts?: number | undefined;
   readonly repeat?: { readonly times: number; readonly steps: readonly Step[] } | undefined;
 }
 
@@ -133,6 +134,7 @@ export const Step: z.ZodType<Step> = z.lazy(() =>
     one({ closed: z.object({ within: Within.optional() }) }),
     one({ pinged: z.object({ within: Within }) }),
     one({ refuseReceipts: Refusal }),
+    one({ slowReceipts: z.number().int().positive() }),
     one({
       repeat: z.object({ times: z.number().int().min(1).max(5000), steps: z.array(Step).min(1) }),
     }),

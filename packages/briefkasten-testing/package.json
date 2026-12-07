@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/testing",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "description": "The coverage every briefkasten package is held to, and the meta test that checks it",
   "license": "MIT",
