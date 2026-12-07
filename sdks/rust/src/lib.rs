@@ -114,7 +114,7 @@ pub use receipts::{Delivered, Nack};
 pub use redis::RedisIdempotency;
 pub use tokio_util::sync::CancellationToken;
 
-/// This library's version: `0.<protocol minor>.<patch>` while the protocol is 1.x.
+/// This library's version, which every briefkasten package shares, in every language.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The briefkasten stream protocol this library speaks, and whose conformance scenarios it

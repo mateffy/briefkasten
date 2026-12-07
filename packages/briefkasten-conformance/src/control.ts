@@ -23,7 +23,7 @@ import type { Session } from "./session";
  *   POST   /_conformance/sessions/<id>/result   { observations, summary?, waitMs? }
  *                                              → { ok, failures, transcript }; the session ends
  *   DELETE /_conformance/sessions/<id>          ends a session early
- *   GET    /_conformance/scenarios              → [{ name, protocol, transports, live, about }]
+ *   GET    /_conformance/scenarios              → [{ name, protocol, transports, live, serial, about }]
  */
 
 export const CONTROL_PREFIX = "/_conformance";
@@ -159,6 +159,7 @@ export class Sessions {
           protocol: each.protocol,
           transports: each.transports,
           live: each.live === true,
+          serial: each.serial === true,
           about: each.about,
         })),
       );

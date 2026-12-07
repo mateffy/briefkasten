@@ -4,6 +4,7 @@
   "about": "The outbox holds at most 1000 outcomes: past it the oldest goes (and times out on the gateway).",
   "transports": ["websocket", "sse"],
   "timeoutMs": 40000,
+  "serial": true,
   "client": {
     "options": {
       "transport": "$transport",

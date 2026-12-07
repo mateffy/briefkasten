@@ -35,6 +35,7 @@ describe("the control API", () => {
       protocol: "1.1",
       transports: ["websocket", "sse"],
       live: false,
+      serial: false,
       about: expect.any(String),
     });
     expect(body).toContainEqual(expect.objectContaining({ name: "live/stream", live: true }));

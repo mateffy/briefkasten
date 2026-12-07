@@ -7,6 +7,8 @@
  * - `{ "$range": [a, b] }`: a number from a to b, both included.
  * - `{ "$len": n }`: an array or string of n items; with `"$head": [...]`, an array whose first
  *   items match those.
+ * - `{ "$oneOf": [a, b, ...] }`: whatever matches one of these (a behaviour that has two right
+ *   forms: a client that stops at a close frame has nothing to report).
  * - `{ "$unordered": [...] }`: an array of as many items, each matching a different one of these
  *   (receipts of handlers that ran at once, whose order is the scheduler's).
  * - A string that ends in `…` matches every string that starts with what is before it (a stack).
@@ -24,7 +26,7 @@ export interface Mismatch {
 }
 
 const ELLIPSIS = "…";
-const OPERATORS = new Set(["$any", "$absent", "$range", "$len", "$head", "$unordered"]);
+const OPERATORS = new Set(["$any", "$absent", "$range", "$len", "$head", "$unordered", "$oneOf"]);
 
 /** A JSON object (not an array, not null). */
 export function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -73,6 +75,13 @@ function matchOperator(
       throw new Error(`${path}: $range takes [low, high]`);
     }
     return typeof got === "number" && got >= low && got <= high ? [] : fail;
+  }
+  if ("$oneOf" in operator) {
+    const options = operator["$oneOf"];
+    if (!Array.isArray(options)) {
+      throw new Error(`${path}: $oneOf takes an array`);
+    }
+    return options.some((each: unknown) => match(each, got, path).length === 0) ? [] : fail;
   }
   if ("$unordered" in operator) {
     return matchUnordered(operator["$unordered"], got, path);

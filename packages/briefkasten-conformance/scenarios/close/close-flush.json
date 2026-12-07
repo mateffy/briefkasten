@@ -14,7 +14,7 @@
         "pattern": "*:*:*:**:*",
         "do": [
           {
-            "sleep": 800
+            "sleep": 2500
           },
           {
             "record": "finished"
@@ -23,7 +23,7 @@
       }
     ],
     "stopAfter": {
-      "ms": 300
+      "ms": 1200
     }
   },
   "script": [
@@ -71,12 +71,12 @@
             "delivery": "dl_1",
             "outcome": "done",
             "durationMs": {
-              "$range": [750, 2500]
+              "$range": [2450, 3300]
             }
           }
         ]
       },
-      "within": [700, 3000]
+      "within": [2000, 3300]
     },
     {
       "closed": {

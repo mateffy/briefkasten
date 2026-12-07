@@ -252,6 +252,13 @@ export class Script {
         connection.drop();
       }
       await Promise.race([connection.ended, sleep(this.stepMs)]);
+    } else if (step.closeFrame !== undefined) {
+      const connection = wire.connection;
+      if (connection === undefined) {
+        this.stop(name, "a connection", "none");
+      }
+      wire.log(`→ close frame, the connection held ${step.closeFrame.holdMs} ms`);
+      connection.closeFrame(step.closeFrame.code ?? 1000, step.closeFrame.holdMs);
     } else if (step.wait !== undefined) {
       await sleep(step.wait);
     } else if (step.closed !== undefined) {

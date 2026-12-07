@@ -39,6 +39,9 @@ export function sseConnection(response: ServerResponse): Connection {
     close: () => {
       response.end();
     },
+    closeFrame: () => {
+      response.end();
+    },
     drop: () => {
       dropSocket(response.req.socket);
     },

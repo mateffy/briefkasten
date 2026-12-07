@@ -41,7 +41,7 @@ inbox.on("github:pull_request.closed", async (event) => {
 });
 ```
 
-Use the hosted service, [briefkasten cloud](https://briefkasten.fabrik.computer), run the gateway yourself on Node or Cloudflare Workers, or mount briefkasten in your own app. The gateway, the SDK, the CLI and the adapters are all in this repository, under the MIT license.
+Use the hosted service, [briefkasten cloud](https://briefkasten.fabrik.computer), run the gateway yourself on Node or Cloudflare Workers, or mount briefkasten in your own app. The gateway, the SDK, the CLI and the adapters are all in this repository.
 
 > Status: 0.x. The packages work and briefkasten cloud runs them, but the API can still change between minor versions.
 
@@ -779,10 +779,10 @@ pnpm fmt:check
 pnpm test:coverage
 ```
 
-This repository is a mirror: briefkasten is developed in a larger development tree, and this repository is generated from it at each release, as the packages are published on npm. Issues and pull requests are welcome here. A maintainer applies a pull request upstream, and it arrives here with the next release, with you as a co-author. See [CONTRIBUTING.md](CONTRIBUTING.md).
+This repository is a mirror: briefkasten is developed in a larger development tree, and this repository is generated from it at each release, as the packages are published to npm, crates.io and PyPI. Issues and pull requests are welcome here. A maintainer applies a pull request upstream, and it arrives here with the next release, with you as a co-author. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
 ## License
 
-[MIT](LICENSE)
+All packages are [MIT](LICENSE) licensed, except `@briefkasten/cloudflare` ([`packages/briefkasten-cloudflare`](packages/briefkasten-cloudflare)), which is under the [Functional Source License 1.1 (FSL-1.1-MIT)](packages/briefkasten-cloudflare/LICENSE): you may use it for yourself or inside your own product, but not offer it to others as a competing service. Each version becomes MIT two years after its release. See [its README](packages/briefkasten-cloudflare/README.md#license).

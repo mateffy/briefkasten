@@ -34,9 +34,23 @@ const (
 	finalGrace = 2 * time.Second
 	// closeWait is how long closing the client may take before the run reports anyway.
 	closeWait = 15 * time.Second
-	// atOnce is how many runs go at once: more makes the timing windows unsafe.
-	atOnce = 8
+	// defaultJobs is how many runs go at once unless BRIEFKASTEN_CONFORMANCE_JOBS says: the runs
+	// wait on timers and the network, so many fit (the suite's README, "The runner contract").
+	defaultJobs = 32
 )
+
+// jobs is how many runs go at once: BRIEFKASTEN_CONFORMANCE_JOBS, else defaultJobs.
+func jobs(t *testing.T) int {
+	given := os.Getenv("BRIEFKASTEN_CONFORMANCE_JOBS")
+	if given == "" {
+		return defaultJobs
+	}
+	n, err := strconv.Atoi(given)
+	if err != nil || n < 1 {
+		t.Fatalf("BRIEFKASTEN_CONFORMANCE_JOBS is a positive whole number, not %q", given)
+	}
+	return n
+}
 
 // suiteDir finds packages/briefkasten-conformance: BRIEFKASTEN_CONFORMANCE, else walking up.
 func suiteDir(t *testing.T) string {
@@ -108,6 +122,7 @@ type scenarioFile struct {
 	Protocol   string   `json:"protocol"`
 	Transports []string `json:"transports"`
 	Pending    string   `json:"pending"`
+	Serial     bool     `json:"serial"`
 }
 
 func loadScenarios(t *testing.T, suite string) []scenarioFile {
@@ -148,22 +163,33 @@ func TestConformance(t *testing.T) {
 	suite := suiteDir(t)
 	g := startGateway(t, suite)
 	t.Cleanup(g.close)
-	slots := make(chan struct{}, atOnce)
-	for _, scenario := range loadScenarios(t, suite) {
-		if !runsFor(scenario.Protocol, briefkasten.ProtocolVersion) {
-			continue
+	// The runs go from goroutines of their own, at most jobs at once, so `go test -parallel`
+	// (GOMAXPROCS by default) does not bound them: they wait, they do not compute.
+	// The serial scenarios go first, together and with nothing else; then the rest.
+	slots := make(chan struct{}, jobs(t))
+	scenarios := loadScenarios(t, suite)
+	for _, serial := range []bool{true, false} {
+		var runs sync.WaitGroup
+		for _, scenario := range scenarios {
+			if scenario.Serial != serial || !runsFor(scenario.Protocol, briefkasten.ProtocolVersion) {
+				continue
+			}
+			for _, transport := range scenario.Transports {
+				runs.Add(1)
+				go func() {
+					defer runs.Done()
+					slots <- struct{}{}
+					defer func() { <-slots }()
+					t.Run(scenario.Name+" over "+transport, func(t *testing.T) {
+						if scenario.Pending != "" {
+							t.Skip(scenario.Pending)
+						}
+						runScenario(t, g.url, scenario.Name, transport)
+					})
+				}()
+			}
 		}
-		for _, transport := range scenario.Transports {
-			t.Run(scenario.Name+" over "+transport, func(t *testing.T) {
-				if scenario.Pending != "" {
-					t.Skip(scenario.Pending)
-				}
-				t.Parallel()
-				slots <- struct{}{}
-				defer func() { <-slots }()
-				runScenario(t, g.url, scenario.Name, transport)
-			})
-		}
+		runs.Wait()
 	}
 }
 

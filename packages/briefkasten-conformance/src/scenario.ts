@@ -103,6 +103,7 @@ export interface Step {
   readonly silence?: number | undefined;
   readonly close?: { readonly code?: number | undefined } | undefined;
   readonly drop?: true | undefined;
+  readonly closeFrame?: { readonly code?: number | undefined; readonly holdMs: number } | undefined;
   readonly wait?: number | undefined;
   readonly closed?: { readonly within?: readonly [number, number] | undefined } | undefined;
   readonly pinged?: { readonly within: readonly [number, number] } | undefined;
@@ -130,6 +131,12 @@ export const Step: z.ZodType<Step> = z.lazy(() =>
     one({ silence: z.number().int().positive() }),
     one({ close: z.object({ code: z.number().int().min(1000).max(4999).optional() }) }),
     one({ drop: z.literal(true) }),
+    one({
+      closeFrame: z.object({
+        code: z.number().int().min(1000).max(4999).optional(),
+        holdMs: z.number().int().positive(),
+      }),
+    }),
     one({ wait: z.number().int().nonnegative() }),
     one({ closed: z.object({ within: Within.optional() }) }),
     one({ pinged: z.object({ within: Within }) }),
@@ -270,6 +277,12 @@ const Common = {
    * it. A runner skips it and says so.
    */
   pending: z.string().min(1).optional(),
+  /**
+   * A big scenario (a burst of a thousand events) that cannot share the machine: runners run
+   * the serial scenarios first, together, with no other run, then the rest (README, "Choose the
+   * runs").
+   */
+  serial: z.boolean().optional(),
 };
 
 export const ScriptedScenario = z.strictObject({

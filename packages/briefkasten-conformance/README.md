@@ -46,7 +46,7 @@ All bodies are JSON.
 
 | Request                                                                         | Answer                                                                                                                                                                                                                                                                                           |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /_conformance/scenarios`                                                   | `[{ name, protocol, transports, live, about }]`                                                                                                                                                                                                                                                  |
+| `GET /_conformance/scenarios`                                                   | `[{ name, protocol, transports, live, serial, about }]`                                                                                                                                                                                                                                          |
 | `POST /_conformance/sessions` `{ name, transport, sdk }`                        | `201 { id, url, token, client }`: `url` and `token` are what the client connects with; `client` is the scenario's client with them filled in. `sdk` is how the SDK names itself (`python`, `go`, `rust`; `ts` for the reference). A scenario may be given whole as `scenario` instead of `name`. |
 | `GET /_conformance/sessions/<id>/script?waitMs=…`                               | `{ ended }`: waits until the gateway's script ran to its end, at most `waitMs` (default 30 s).                                                                                                                                                                                                   |
 | `POST /_conformance/sessions/<id>/result` `{ observations, summary?, waitMs? }` | `{ ok, failures: [{ step, expected, got }], transcript }`, once the script ended. The session ends.                                                                                                                                                                                              |
@@ -81,7 +81,18 @@ A runner is test code in the SDK's own language and test tool: pytest for Python
   `PROTOCOL_VERSION`.
 - A scenario with `pending` is skipped, and the skip says its `pending` text: what it expects is
   decided, and the reference does not do it yet. (None is pending today.)
-- Runs may go in parallel; at most about 8 at once keeps the timing windows safe on a slow machine.
+- Run them in parallel: `BRIEFKASTEN_CONFORMANCE_JOBS` at once, else the runner's default: 8 is
+  the contract's default; a runner whose client keeps the windows at more raises its own (the
+  TypeScript, Go and Rust runners default to 32; Python, one event loop, stays at 8). The runs
+  wait on timers and the network, not the CPU: on a 4-CPU machine 32 at once take the suite from
+  about 40 s to about 22 s (the longest scenarios bound it), and all 132 at once flake. Don't let
+  the test tool's own limit (Go's `-parallel`, libtest's `--test-threads` default) bound it below.
+- A scenario with `"serial": true` (a burst of hundreds of events: `receipts/batch-100`,
+  `receipts/outbox-cap`) never shares the machine with the others: run the serial scenarios
+  first, together, with no other run, then the rest. Its bursts would delay the others' timing
+  windows, and a busy machine delays its own. (The TS runner's `Lanes`, in `src/jobs.ts`, keeps
+  the two apart whatever the order; Go runs the two groups one after the other; Rust's runner
+  keeps them apart with a lock.)
 
 ### 3. Run one
 
@@ -203,7 +214,8 @@ ends.
 ```
 
 Besides: `summary` (`{ "maxConcurrent": n }`), `timeoutMs` (the script's limit, default 60 s),
-`stepMs` (how long a step without a bound of its own waits, default 5 s), and `pending`.
+`stepMs` (how long a step without a bound of its own waits, default 5 s), `pending`, and
+`serial`.
 
 **Placeholders.** In `client`, a string starting with `$url`, and the strings `$token` and
 `$transport`, are filled in by the gateway. `{ "$repeat": ["€", 200] }` anywhere is the text 200
@@ -227,6 +239,7 @@ in milliseconds; `within: [min, max]` is measured from the end of the step befor
 | `{ "close": { "code"? } }`, `{ "drop": true }`              | Closes the WebSocket with the code or ends the SSE body; drops the TCP connection.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `{ "closed": { "within"? } }`                               | Waits for the client to close the connection.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `{ "pinged": { "within" } }`                                | Waits for the text `ping` (always answered `pong`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `{ "closeFrame": { "code"?, "holdMs" } }`                   | Sends a WebSocket close frame and keeps the TCP connection `holdMs` without reading the client's answer: the client knows the socket is closing and cannot send on it, for that long.                                                                                                                                                                                                                                                                                                                                                                      |
 | `{ "refuseReceipts": { status, code } }`                    | The next receipts POST is refused so.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `{ "slowReceipts": ms }`                                    | The next receipts POST is answered `ms` late (its messages count when it arrives): a slow connection, during which a client keeps queueing.                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `{ "wait": ms }`, `{ "repeat": { "times", "steps" } }`      | Pauses; repeats steps.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -244,7 +257,8 @@ end is a failure.
 listed keys and fail on unlisted ones; arrays match in order and must be as long. And:
 `{ "$any": true }` (anything, there or not), `{ "$absent": true }`, `{ "$range": [a, b] }`,
 `{ "$len": n }` (an array or a string; with `"$head": [...]` its first items), `{ "$unordered":
-[...] }` (in any order: the outcomes of handlers that ran at once), and a string ending in `…`
+[...] }` (in any order: the outcomes of handlers that ran at once), `{ "$oneOf": [a, b] }`
+(whatever matches one of them: a behaviour with two right forms), and a string ending in `…`
 (a prefix).
 
 ### Live scenarios
@@ -277,7 +291,9 @@ from the wrong one. Each SDK's own unit tests check the exact numbers with a fak
 | A step without a bound of its own                                             | 5 s (`stepMs`)                            |
 
 A drop waits until what was sent left the socket, so a slow client still reads every frame
-before its connection goes. At most about 8 runs at once keeps the windows safe.
+before its connection goes. The windows hold at 32 runs at once (`BRIEFKASTEN_CONFORMANCE_JOBS`) on
+a 4-CPU machine; past that the CPU bursts of the big scenarios (1001 and 250 events) delay the
+others.
 
 ## Versions
 

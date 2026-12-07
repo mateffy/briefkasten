@@ -1,0 +1,115 @@
+{
+  "protocol": "1.1",
+  "name": "receipts/closing-socket",
+  "about": "A receipt due while the WebSocket is closing (the gateway's close frame came, the connection not yet gone) is not lost: it goes first on the next connection. A client that tried to send it on the closing socket tells its error handlers (TypeScript, Python, Rust); one that ends the connection at the close frame has nothing to tell (Go).",
+  "transports": ["websocket"],
+  "client": {
+    "options": {
+      "transport": "$transport",
+      "receipts": true,
+      "reconnectDelayMs": 200
+    },
+    "handlers": [
+      {
+        "pattern": "*:*:*:**:*",
+        "do": [
+          {
+            "return": "ok"
+          }
+        ]
+      }
+    ],
+    "stopAfter": {
+      "script": true
+    }
+  },
+  "script": [
+    {
+      "accept": {
+        "expect": {
+          "query": {
+            "receipts": "1"
+          }
+        }
+      }
+    },
+    {
+      "send": {
+        "type": "hello",
+        "instance": "i_conformance01",
+        "subscriber": "workers",
+        "mode": "one",
+        "receipts": {
+          "timeoutMs": 60000,
+          "errors": true,
+          "retryMs": 10000
+        },
+        "prefetch": null
+      }
+    },
+    {
+      "send": {
+        "type": "event",
+        "event": {
+          "$event": "evt_0001"
+        },
+        "delivery": {
+          "id": "dl_1",
+          "attempt": 1,
+          "leaseMs": 60000
+        }
+      }
+    },
+    {
+      "wait": 300
+    },
+    {
+      "closeFrame": {
+        "holdMs": 2000
+      }
+    },
+    {
+      "accept": {
+        "after": {
+          "maxMs": 5000
+        }
+      }
+    },
+    {
+      "receive": {
+        "type": "receipts",
+        "receipts": [
+          {
+            "delivery": "dl_1",
+            "outcome": "done",
+            "durationMs": {
+              "$range": [0, 2000]
+            }
+          }
+        ]
+      },
+      "within": [0, 3000]
+    }
+  ],
+  "observe": {
+    "$oneOf": [
+      [
+        {
+          "event": "evt_0001",
+          "attempt": 1
+        },
+        {
+          "error": {
+            "final": false
+          }
+        }
+      ],
+      [
+        {
+          "event": "evt_0001",
+          "attempt": 1
+        }
+      ]
+    ]
+  }
+}

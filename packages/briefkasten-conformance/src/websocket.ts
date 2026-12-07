@@ -84,6 +84,11 @@ export function webSocketConnection(
     close: (code) => {
       peer.close(code);
     },
+    closeFrame: (code, holdMs) => {
+      socket.write(Buffer.from([0x88, 2, code >> 8, code & 0xff]));
+      socket.pause();
+      setTimeout(() => socket.resume(), holdMs).unref();
+    },
     drop: () => {
       dropSocket(socket);
     },

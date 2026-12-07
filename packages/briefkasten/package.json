@@ -1,6 +1,6 @@
 {
   "name": "briefkasten",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Webhooks for TypeScript apps: verified, typed events, embedded in your app or streamed from a gateway",
   "keywords": [
     "briefkasten",
@@ -26,6 +26,7 @@
   "files": [
     "dist",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "type": "module",

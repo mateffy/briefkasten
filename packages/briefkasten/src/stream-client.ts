@@ -56,11 +56,16 @@ export interface StreamSocket {
   closeCode(): number | undefined;
 }
 
+/** A WHATWG WebSocket's `readyState` while it is open. */
+const WS_OPEN = 1;
+
 /** Opens a WebSocket: resolves once it is open, rejects when it cannot be. */
 export type SocketConnector = (url: string, protocols: readonly string[]) => Promise<StreamSocket>;
 
 /** As much of a WHATWG WebSocket (the platform's, a browser's) as the connector uses. */
 export interface WebSocketLike {
+  /** 1 while open; 2 closing, 3 closed (a send then goes nowhere). */
+  readonly readyState: number;
   send(text: string): void;
   close(): void;
   addEventListener(type: "open" | "error", listener: () => void): void;
@@ -135,6 +140,11 @@ export function webSocketConnector(Socket: WebSocketClass = globalThis.WebSocket
         open = true;
         resolve({
           send: (text) => {
+            // A closing socket drops what it is given without a word: say so, so a receipt
+            // stays owed for the next connection and the error handlers hear of it.
+            if (socket.readyState !== WS_OPEN) {
+              throw new Error(`briefkasten: the WebSocket to ${url} is closed`);
+            }
             socket.send(text);
           },
           close: () => {
@@ -393,7 +403,11 @@ export async function* streamItems(options: StreamOptions): AsyncGenerator<Strea
     };
     signal?.addEventListener("abort", stop);
     const ping = setInterval(() => {
-      socket.send(WS_PING);
+      try {
+        socket.send(WS_PING);
+      } catch {
+        // Closing: the stream ends with the socket.
+      }
     }, options.pingMs ?? PING_MS);
     if (options.receipts === true) {
       options.onSender?.((message) => {

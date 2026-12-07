@@ -28,6 +28,12 @@ export interface Connection {
   /** A WebSocket closes with the code (default 1000); an SSE body just ends. */
   close(code?: number): void;
   /**
+   * A WebSocket's close frame, with the TCP connection kept for `holdMs` (the client's own close
+   * frame unread): the client knows the socket is closing, and cannot send on it, for that long.
+   * An SSE body just ends.
+   */
+  closeFrame(code: number, holdMs: number): void;
+  /**
    * The TCP connection goes, with no close of either transport: once what was sent left (so the
    * client reads it all), a FIN, and the socket is destroyed.
    */

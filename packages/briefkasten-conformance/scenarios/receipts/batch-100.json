@@ -4,6 +4,7 @@
   "about": "250 outcomes owed when a connection opens go first, in messages of at most 100: 100, 100, 50.",
   "transports": ["websocket", "sse"],
   "timeoutMs": 20000,
+  "serial": true,
   "client": {
     "options": {
       "transport": "$transport",

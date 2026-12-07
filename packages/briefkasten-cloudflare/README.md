@@ -1,7 +1,7 @@
 # @briefkasten/cloudflare
 
 [![npm](https://img.shields.io/npm/v/@briefkasten/cloudflare?style=flat-square&labelColor=000000&color=ffcc00)](https://www.npmjs.com/package/@briefkasten/cloudflare)
-[![License: MIT](https://img.shields.io/badge/license-MIT-8ff0a4?style=flat-square&labelColor=000000)](LICENSE)
+[![License: FSL-1.1-MIT](https://img.shields.io/badge/license-FSL--1.1--MIT-8ff0a4?style=flat-square&labelColor=000000)](LICENSE)
 
 **The briefkasten gateway on Cloudflare Workers, with a Durable Object for each tenant.**
 
@@ -72,4 +72,12 @@ the Node gateway (`briefkasten server`, from `@briefkasten/cli`) is simpler.
 
 ## License
 
-MIT
+This package is licensed under the [Functional Source License, Version 1.1, MIT Future License](LICENSE) (FSL-1.1-MIT), not MIT like the rest of briefkasten.
+
+You may use, copy, modify and run it freely, for yourself or as part of your own product, commercial or not. What you may not do is a "Competing Use": offering it to others as a product or service that substitutes for briefkasten, for example running it as a webhook gateway that you sell as a competitor to briefkasten cloud.
+
+Each version becomes available under the MIT license two years after it is released.
+
+The other briefkasten packages stay MIT. If you want to build your own Cloudflare gateway on `briefkasten` and `@briefkasten/server`, you can; this restriction covers only the code in this package.
+
+Versions of `@briefkasten/cloudflare` up to and including 0.3.2 were published under MIT and keep that license.

@@ -78,6 +78,13 @@ describe("match", () => {
     expect(() => match({ $unordered: 1 }, [1])).toThrow("$unordered takes an array");
   });
 
+  it("$oneOf matches whatever matches one of its options", () => {
+    expect(ok({ $oneOf: [[1], [1, 2]] }, [1, 2])).toBe(true);
+    expect(ok({ $oneOf: [[1], [1, 2]] }, [1])).toBe(true);
+    expect(ok({ $oneOf: [[1], [1, 2]] }, [2])).toBe(false);
+    expect(() => match({ $oneOf: 1 }, 1)).toThrow("$oneOf takes an array");
+  });
+
   it("refuses an operator it does not know, and reads other $ keys beside plain ones as data", () => {
     expect(() => match({ $regex: "a" }, "a")).toThrow("unknown matcher operator $regex");
     expect(ok({ $event: "e1", id: "x" }, { $event: "e1", id: "x" })).toBe(true);

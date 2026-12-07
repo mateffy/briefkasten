@@ -1,0 +1,6 @@
+/.venv/
+/dist/
+.coverage
+.coverage.*
+/coverage.json
+__pycache__/

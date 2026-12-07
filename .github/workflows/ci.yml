@@ -60,6 +60,43 @@ jobs:
       - run: go test -race -coverprofile=cover.out ./...
       - run: go run ./internal/covercheck cover.out
 
+  # The Python SDK (sdks/python): ruff, pyright (strict), and its tests with the conformance
+  # runner (against the built conformance gateway) under coverage.py at 100% of statements and
+  # branches per file, which meta_test.py checks from the JSON report; on the oldest Python it
+  # supports and the newest.
+  python:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.15"]
+    defaults:
+      run:
+        working-directory: sdks/python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: pnpm --filter "@briefkasten/conformance..." run build
+        working-directory: .
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python }}
+          enable-cache: true
+          cache-dependency-glob: sdks/python/uv.lock
+      - run: uv sync --locked
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      - run: uv run pyright
+      - run: uv run coverage run -m pytest
+      - run: uv run coverage report
+      - run: uv run coverage json -o coverage.json
+      - run: BRIEFKASTEN_COVERAGE_JSON=coverage.json uv run pytest src/briefkasten_client/meta_test.py
+
   # The Rust SDK (sdks/rust): rustfmt, clippy, every TLS feature building, its doctests, and its
   # tests with the conformance runner (against the built conformance gateway): on the MSRV as
   # they are, on stable under cargo llvm-cov at 100% of lines, functions and regions per file,

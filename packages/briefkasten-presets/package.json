@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/presets",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "briefkasten's provider presets: Stripe, Slack, GitLab, Shopify and more, as data, and the list of every built-in adapter",
   "keywords": [
     "adapter",
@@ -23,6 +23,7 @@
   "files": [
     "dist",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "type": "module",

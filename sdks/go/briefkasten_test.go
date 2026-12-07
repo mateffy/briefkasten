@@ -12,10 +12,3 @@ func TestTheUserAgentNamesTheLibraryAndTheProtocol(t *testing.T) {
 		t.Fatal(userAgent)
 	}
 }
-
-func TestTheVersionFollowsTheProtocolsMinor(t *testing.T) {
-	// 0.<protocol minor>.<patch> while the protocol is 1.x.
-	if !regexp.MustCompile(`^0\.1\.\d+$`).MatchString(Version) || ProtocolVersion != "1.1" {
-		t.Fatal(Version, ProtocolVersion)
-	}
-}

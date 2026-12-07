@@ -95,6 +95,10 @@ function stream(session: Opened, more: { headers?: Record<string, string>; query
     },
     signal: controller.signal,
   });
+  // Most tests do not read the stream: it ends when the test aborts it or its session ends (the
+  // script refused it, or left it unanswered), and that failure is the expected one. A test that
+  // awaits `response` still sees it.
+  void response.catch(() => undefined);
   return {
     response,
     async text(): Promise<string> {
@@ -268,6 +272,7 @@ describe("the steps that need a connection", () => {
     expect(await failed(await open([{ send: { raw: "x" } }]))).toEqual(["0 send"]);
     expect(await failed(await open([{ close: {} }]))).toEqual(["0 close"]);
     expect(await failed(await open([{ drop: true }]))).toEqual(["0 drop"]);
+    expect(await failed(await open([{ closeFrame: { holdMs: 10 } }]))).toEqual(["0 closeFrame"]);
     expect(await failed(await open([{ closed: { within: [0, 50] } }]))).toEqual([]);
   });
 
@@ -302,6 +307,16 @@ describe("the steps that need a connection", () => {
     expect(await stream(session).text()).toBe(
       ': ping\n\ndata: not json\n\nevent: gap\ndata: {"since":"e1"}\n\n',
     );
+    expect(await failed(session)).toEqual([]);
+  });
+
+  it("end an SSE body for a close frame, which only a WebSocket has", async () => {
+    const session = await open([
+      { accept: {} },
+      { send: { raw: "x" } },
+      { closeFrame: { holdMs: 10 } },
+    ]);
+    expect(await stream(session).text()).toBe("data: x\n\n");
     expect(await failed(session)).toEqual([]);
   });
 

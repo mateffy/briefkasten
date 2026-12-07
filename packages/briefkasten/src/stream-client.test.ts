@@ -329,13 +329,18 @@ describe("streamItems over a WebSocket", () => {
     }
   });
 
-  it("says ping while it waits, and closes the socket when aborted", async () => {
+  it("says ping while it waits (quietly once the socket is closing), and closes it when aborted", async () => {
     const controller = new AbortController();
     const sent: string[] = [];
     const closes = { count: 0 };
     let release: (() => void) | undefined;
     const waiting: StreamSocket = {
-      send: (text) => sent.push(text),
+      send: (text) => {
+        sent.push(text);
+        if (sent.length > 1) {
+          throw new Error("closing");
+        }
+      },
       close: () => {
         closes.count += 1;
         release?.();
@@ -484,6 +489,7 @@ class FakeWebSocket implements WebSocketLike {
   static readonly made: FakeWebSocket[] = [];
   readonly sent: string[] = [];
   closed = 0;
+  readyState = 1;
   private readonly listeners = new Map<string, ((event: FakeEvent) => void)[]>();
 
   constructor(
@@ -542,6 +548,10 @@ describe("webSocketConnector", () => {
     opened.close();
     expect(made.sent).toEqual(["ping"]);
     expect(made.closed).toBe(1);
+    // Closing (the gateway's close frame came): a send says it went nowhere.
+    made.readyState = 2;
+    expect(() => opened.send("receipts")).toThrow("the WebSocket to ws://gw/s is closed");
+    expect(made.sent).toEqual(["ping"]);
   });
 
   it("rejects when the socket fails before it opens", async () => {

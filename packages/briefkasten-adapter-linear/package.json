@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/adapter-linear",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Linear adapter for briefkasten: Agent Session webhooks (HMAC-verified) as typed events",
   "keywords": [
     "adapter",
@@ -24,6 +24,7 @@
   "files": [
     "dist",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "type": "module",

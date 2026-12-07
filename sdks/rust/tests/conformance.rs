@@ -7,7 +7,7 @@
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use briefkasten::{
@@ -27,8 +27,21 @@ const STOP_WAIT: Duration = Duration::from_secs(60);
 const FINAL_GRACE: Duration = Duration::from_secs(2);
 /// How long closing the client may take before the run reports anyway.
 const CLOSE_WAIT: Duration = Duration::from_secs(15);
-/// How many runs go at once: more makes the timing windows unsafe.
-const AT_ONCE: usize = 8;
+/// How many runs go at once unless `BRIEFKASTEN_CONFORMANCE_JOBS` (or `--test-threads`) says:
+/// the runs wait on timers and the network, so many fit (the suite's README, "The runner
+/// contract").
+const DEFAULT_JOBS: usize = 32;
+
+/// How many runs go at once: `BRIEFKASTEN_CONFORMANCE_JOBS`, else [`DEFAULT_JOBS`].
+fn jobs() -> usize {
+    match std::env::var("BRIEFKASTEN_CONFORMANCE_JOBS") {
+        Ok(given) if !given.is_empty() => match given.parse::<usize>() {
+            Ok(n) if n > 0 => n,
+            _ => panic!("BRIEFKASTEN_CONFORMANCE_JOBS is a positive whole number, not {given:?}"),
+        },
+        _ => DEFAULT_JOBS,
+    }
+}
 
 /// Finds packages/briefkasten-conformance: BRIEFKASTEN_CONFORMANCE, else walking up.
 fn suite_dir() -> PathBuf {
@@ -91,6 +104,51 @@ struct Scenario {
     protocol: String,
     transports: Vec<String>,
     pending: Option<String>,
+    serial: bool,
+}
+
+/// The two lanes of a run: the serial scenarios (bursts of a thousand events) run together with
+/// no other run, the rest together with no serial one. A waiting serial run keeps new parallel
+/// ones from starting; sorted first, the serial runs go as one small batch.
+#[derive(Default)]
+struct Lanes {
+    state: Mutex<LaneState>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct LaneState {
+    running: usize,
+    serial: bool,
+    serial_waiting: usize,
+}
+
+impl Lanes {
+    fn run<T>(&self, serial: bool, work: impl FnOnce() -> T) -> T {
+        let mut state = self.state.lock().expect("the lanes");
+        if serial {
+            state.serial_waiting += 1;
+        }
+        while !(state.running == 0
+            || if serial {
+                state.serial
+            } else {
+                !state.serial && state.serial_waiting == 0
+            })
+        {
+            state = self.changed.wait(state).expect("the lanes");
+        }
+        if serial {
+            state.serial_waiting -= 1;
+        }
+        state.serial = serial;
+        state.running += 1;
+        drop(state);
+        let done = work();
+        self.state.lock().expect("the lanes").running -= 1;
+        self.changed.notify_all();
+        done
+    }
 }
 
 fn scenarios(dir: &Path, found: &mut Vec<Scenario>) {
@@ -113,6 +171,7 @@ fn scenarios(dir: &Path, found: &mut Vec<Scenario>) {
                     .map(|t| t.as_str().expect("a transport").to_owned())
                     .collect(),
                 pending: file["pending"].as_str().map(str::to_owned),
+                serial: file["serial"].as_bool().unwrap_or(false),
             });
         }
     }
@@ -131,7 +190,7 @@ fn runs_for(scenario: &str, client: &str) -> bool {
 
 fn main() {
     let mut args = Arguments::from_args();
-    args.test_threads.get_or_insert(AT_ONCE);
+    args.test_threads.get_or_insert_with(jobs);
     let suite = suite_dir();
     let mut found = Vec::new();
     scenarios(&suite.join("scenarios"), &mut found);
@@ -145,21 +204,26 @@ fn main() {
             .build()
             .expect("a runtime"),
     );
+    // The serial scenarios first, so they go as one small batch on their own.
+    found.sort_by(|a, b| b.serial.cmp(&a.serial).then_with(|| a.name.cmp(&b.name)));
+    let lanes = Arc::new(Lanes::default());
     let mut trials = Vec::new();
     for scenario in found {
         if !runs_for(&scenario.protocol, PROTOCOL_VERSION) {
             continue;
         }
         for transport in &scenario.transports {
-            let (url, runtime, name, transport) = (
+            let (url, runtime, name, transport, lanes, serial) = (
                 url.clone(),
                 runtime.clone(),
                 scenario.name.clone(),
                 transport.clone(),
+                lanes.clone(),
+                scenario.serial,
             );
             trials.push(
                 Trial::test(format!("{name} over {transport}"), move || {
-                    run_scenario(&runtime, &url, &name, &transport)
+                    lanes.run(serial, || run_scenario(&runtime, &url, &name, &transport))
                 })
                 .with_ignored_flag(scenario.pending.is_some()),
             );

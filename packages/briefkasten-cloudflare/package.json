@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/cloudflare",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "briefkasten on Cloudflare: the gateway as a Worker, one Durable Object per tenant, hibernating WebSockets",
   "keywords": [
     "briefkasten",
@@ -15,7 +15,7 @@
   "bugs": {
     "url": "https://github.com/mateffy/briefkasten/issues"
   },
-  "license": "MIT",
+  "license": "FSL-1.1-MIT",
   "author": "Lukas Mateffy",
   "repository": {
     "type": "git",
@@ -25,6 +25,7 @@
   "files": [
     "dist",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "type": "module",
