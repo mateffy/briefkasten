@@ -1,6 +1,7 @@
 import { constantTimeEqual } from "../crypto";
 import { decode, encode, hashName, hmac, keyBytes, pemBytes } from "./codec";
 import { verifyJwt, type JwksCache } from "./jwt";
+import { verifyStandard } from "./standard";
 import type { Verify } from "./schema";
 import { render, renderBytes, sourceText, type Scope } from "./template";
 
@@ -46,16 +47,6 @@ export async function signaturesOf(
   if (format.kind === "plain") {
     return {
       values: raw !== "" && raw.startsWith(format.prefix) ? [raw.slice(format.prefix.length)] : [],
-      pairs: new Map(),
-    };
-  }
-  if (format.kind === "list") {
-    return {
-      values: raw
-        .split(format.separator)
-        .map((part) => part.trim())
-        .filter((part) => part.startsWith(format.versionPrefix))
-        .map((part) => part.slice(format.versionPrefix.length)),
       pairs: new Map(),
     };
   }
@@ -272,6 +263,8 @@ export function verifyDelivery(spec: Verify, context: VerifyContext): Promise<Ve
       return verifyHmac(spec, context);
     case "jwt":
       return verifyJwt(spec, context);
+    case "standard-webhooks":
+      return verifyStandard(spec, context);
   }
   return verifyAsymmetric(spec, context);
 }

@@ -41,6 +41,20 @@ export interface OpenDelivery {
   readonly redelivery: boolean;
 }
 
+/**
+ * A push endpoint the gateway stopped POSTing to: it answered 410 Gone (or a person disabled it).
+ * Its events wait in the log behind the group cursor, and its open deliveries wait, until it is
+ * enabled again. An endpoint without a row is active.
+ */
+export interface EndpointDisabled {
+  /** The URL it was disabled at: an endpoint given a new URL is active again. */
+  readonly url: string;
+  /** When (epoch ms). */
+  readonly at: number;
+  /** Why, in words: `the endpoint answered 410 Gone`. */
+  readonly reason: string;
+}
+
 export interface OpenQuery {
   /** Every tenant's when left out (the timers'). */
   readonly tenant?: string;
@@ -64,7 +78,15 @@ export interface DeliveryStore {
   find(tenant: string, deliveryId: string): Promise<OpenDelivery | undefined>;
   /** The matching deliveries, in log order (event id, then delivery id). */
   list(query: OpenQuery): Promise<readonly OpenDelivery[]>;
-  /** Drops everything of a subscriber: its cursor and its deliveries. */
+  /** Whether a subscriber's endpoint is disabled, and why; `undefined` when it is active. */
+  disabled(tenant: string, subscriber: string): Promise<EndpointDisabled | undefined>;
+  /** Disables a subscriber's endpoint, or (`undefined`) enables it again. */
+  setDisabled(
+    tenant: string,
+    subscriber: string,
+    disabled: EndpointDisabled | undefined,
+  ): Promise<void>;
+  /** Drops everything of a subscriber: its cursor, its deliveries, its endpoint's state. */
   dropSubscriber(tenant: string, subscriber: string): Promise<void>;
   dropTenant(tenant: string): Promise<void>;
 }

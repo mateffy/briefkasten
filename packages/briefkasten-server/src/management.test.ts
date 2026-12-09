@@ -1,13 +1,16 @@
 import { adapterRegistry } from "@briefkasten/presets";
 import {
   DeviceFlowError,
+  PUSH_DELIVERY,
+  WEBHOOK_HEADERS,
   canonicalJson,
+  verifyWebhook,
   toBase64Url,
   type ConfigSource,
   type DesiredConfig,
   type Principal,
 } from "briefkasten";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Login } from "./auth";
 import {
   NOW,
@@ -33,6 +36,8 @@ import { memoryStores } from "./memory";
 import { Instances, stateOf } from "./state";
 import { createDispatcher } from "./delivery/dispatcher";
 import { deliveryDriver } from "./delivery/driver";
+import { pushEndpoints } from "./delivery/endpoints";
+import { offlinePush } from "./test/dispatch-kit";
 import { Fanout } from "./stream";
 
 /** The handlers on their own, for what the gateway never lets through to them. */
@@ -56,6 +61,7 @@ async function handlers(): Promise<Handlers> {
     wakeAt: () => undefined,
     log: () => undefined,
   });
+  const push = offlinePush(runtime);
   return createHandlers({
     state: () => state,
     config,
@@ -66,6 +72,14 @@ async function handlers(): Promise<Handlers> {
     delivery: deliveryStore,
     fanout,
     driver,
+    endpoints: pushEndpoints({
+      driver,
+      store: deliveryStore,
+      push,
+      tenant: (name) => state.tenants.get(name),
+      log: () => undefined,
+    }),
+    push,
     ingest: new Ingest({
       state: () => state,
       instances,
@@ -147,7 +161,7 @@ async function keyPair(): Promise<{
 
 function desired(version: number, more: Partial<DesiredConfig> = {}): DesiredConfig {
   return {
-    schema: 3,
+    schema: 4,
     tenant: "t_new",
     version,
     issuedAt: "2026-12-03T09:00:00.000Z",
@@ -775,6 +789,8 @@ describe("tokens", () => {
       createdAt: new Date(NOW).toISOString(),
       token: expect.stringMatching(/^bk_sub_[0-9A-Za-z]{40}$/),
       streamUrl: "https://hooks.example.com/api/v1/stream",
+      endpoint: null,
+      endpointSecret: null,
     });
     const management = await self.gateway.call(
       "tokens.create",
@@ -856,6 +872,208 @@ describe("tokens", () => {
     ).toMatchObject({
       streamUrl: "/t/t_acme/api/v1/stream",
     });
+  });
+});
+
+/** A personal instance whose endpoints answer with the statuses queued, 200 once none are. */
+async function pushing(): Promise<{ self: World; requests: Request[]; answers: number[] }> {
+  const requests: Request[] = [];
+  const answers: number[] = [];
+  const self = await personal({
+    deps: {
+      outbound: (request) => {
+        requests.push(request);
+        return Promise.resolve(new Response(null, { status: answers.shift() ?? 200 }));
+      },
+    },
+  });
+  return { self, requests, answers };
+}
+
+describe("push endpoints", () => {
+  const URL_A = "https://app.example.com/hook";
+
+  it("are given to a subscriber with a secret shown once, and POSTed each event, signed", async () => {
+    const { self, requests } = await pushing();
+    const made = await self.gateway.call(
+      "tokens.create",
+      { kind: "subscriber", name: "hooks", endpoint: { url: URL_A } },
+      MANAGER,
+    );
+    expect(made).toMatchObject({
+      delivery: PUSH_DELIVERY,
+      streamUrl: null,
+      endpointSecret: expect.stringMatching(/^whsec_/),
+      endpoint: {
+        id: expect.stringMatching(/^ep_/),
+        url: URL_A,
+        status: "active",
+        disabledReason: null,
+        disabledAt: null,
+        liveSecrets: 1,
+        publicKey: null,
+      },
+    });
+    const secret = made.kind === "subscriber" ? (made.endpointSecret ?? "") : "";
+    await hook(self, "/hooks/web/hook", [{ event: "ping", target: "a" }]);
+    await vi.waitFor(() => {
+      expect(requests).toHaveLength(1);
+    });
+    const [request] = requests;
+    const body = (await request?.text()) ?? "";
+    expect(JSON.parse(body)).toMatchObject({ type: "hook.ping", data: { target: "a" } });
+    expect(
+      await verifyWebhook(request?.headers ?? new Headers(), body, {
+        secrets: [secret],
+        now: self.clock.now,
+      }),
+    ).toMatchObject({ ok: true });
+    const listed = await self.gateway.call("tokens.list", { kind: "subscriber" }, MANAGER);
+    expect(listed.tokens.find((each) => each.id === "hooks")).toMatchObject({
+      endpoint: { url: URL_A },
+    });
+    await expect(
+      self.gateway.call(
+        "tokens.create",
+        { kind: "subscriber", name: "own", endpoint: { url: URL_A, secret } },
+        MANAGER,
+      ),
+    ).resolves.toMatchObject({ endpointSecret: secret });
+  });
+
+  it("are disabled by a 410, shown so, and enabled again", async () => {
+    const { self, requests, answers } = await pushing();
+    await self.gateway.call(
+      "tokens.create",
+      { kind: "subscriber", name: "hooks", endpoint: { url: URL_A } },
+      MANAGER,
+    );
+    answers.push(410);
+    await hook(self, "/hooks/web/hook", [{ event: "ping", target: "a" }]);
+    await vi.waitFor(async () => {
+      const status = await self.gateway.call("delivery.status", { subscriber: "hooks" }, MANAGER);
+      expect(status.endpoint).toMatchObject({
+        status: "disabled",
+        disabledReason: "the endpoint answered 410 Gone",
+        disabledAt: new Date(self.clock.now).toISOString(),
+      });
+    });
+    expect(requests).toHaveLength(1);
+    expect(
+      await self.gateway.call("subscribers.enableEndpoint", { subscriber: "hooks" }, MANAGER),
+    ).toMatchObject({ enabled: true, endpoint: { status: "active" } });
+    expect(
+      await self.gateway.call("subscribers.verifyEndpoint", { subscriber: "hooks" }, MANAGER),
+    ).toEqual({
+      verified: false,
+      status: 200,
+      error: "the answer has no webhook-challenge-response header",
+    });
+    expect(requests.at(-1)?.headers.get(WEBHOOK_HEADERS.challenge)).toBeTruthy();
+    await expect(
+      self.gateway.call("subscribers.enableEndpoint", { subscriber: "watcher" }, MANAGER),
+    ).rejects.toThrow("subscriber watcher has no endpoint");
+    await expect(
+      self.gateway.call("subscribers.verifyEndpoint", { subscriber: "watcher" }, MANAGER),
+    ).rejects.toThrow("subscriber watcher has no endpoint");
+  });
+
+  it("are moved, have their secret rotated with a grace window, and are taken away", async () => {
+    const { self } = await pushing();
+    await self.gateway.call(
+      "tokens.create",
+      { kind: "subscriber", name: "hooks", endpoint: { url: URL_A } },
+      MANAGER,
+    );
+    const rotated = await self.gateway.call(
+      "tokens.update",
+      { id: "hooks", rotateSecret: true, graceSeconds: 3600 },
+      MANAGER,
+    );
+    expect(rotated).toMatchObject({
+      endpointSecret: expect.stringMatching(/^whsec_/),
+      endpoint: { liveSecrets: 2 },
+    });
+    const moved = await self.gateway.call(
+      "tokens.update",
+      { id: "hooks", endpoint: { url: "https://app.example.com/v2" }, rotateSecret: true },
+      MANAGER,
+    );
+    expect(moved).toMatchObject({
+      endpointSecret: expect.stringMatching(/^whsec_/),
+      endpoint: { url: "https://app.example.com/v2", liveSecrets: 3 },
+    });
+    expect(
+      await self.gateway.call(
+        "tokens.update",
+        { id: "hooks", endpoint: { url: "https://app.example.com/v3" } },
+        MANAGER,
+      ),
+    ).toMatchObject({ endpointSecret: null, endpoint: { url: "https://app.example.com/v3" } });
+    await expect(
+      self.gateway.call(
+        "tokens.update",
+        { id: "hooks", endpoint: null, rotateSecret: true },
+        MANAGER,
+      ),
+    ).rejects.toThrow("rotateSecret: the endpoint is being removed");
+    expect(
+      await self.gateway.call("tokens.update", { id: "hooks", endpoint: null }, MANAGER),
+    ).toMatchObject({ endpoint: null, endpointSecret: null, delivery: PUSH_DELIVERY });
+    expect(
+      await self.gateway.call("tokens.update", { id: "hooks", endpoint: null }, MANAGER),
+    ).toMatchObject({ endpoint: null });
+    await expect(
+      self.gateway.call("tokens.update", { id: "watcher", rotateSecret: true }, MANAGER),
+    ).rejects.toThrow("subscriber watcher has no endpoint");
+    expect(
+      await self.gateway.call(
+        "tokens.update",
+        { id: "watcher", endpoint: { url: URL_A } },
+        MANAGER,
+      ),
+    ).toMatchObject({
+      delivery: PUSH_DELIVERY,
+      endpointSecret: expect.stringMatching(/^whsec_/),
+      endpoint: { url: URL_A, liveSecrets: 1 },
+    });
+    await expect(
+      self.gateway.call(
+        "tokens.update",
+        { id: "watcher", delivery: { mode: "all", receipts: null } },
+        MANAGER,
+      ),
+    ).rejects.toThrow("endpoint: ");
+  });
+
+  it("are https to the internet on the hosted service, and only with mode one and receipts", async () => {
+    const hosted = await multi();
+    await expect(
+      hosted.gateway.call(
+        "tokens.create",
+        { kind: "subscriber", name: "h", endpoint: { url: "http://app.example.com/hook" } },
+        ACME,
+      ),
+    ).rejects.toThrow("endpoint: an endpoint is an https URL");
+    await expect(
+      hosted.gateway.call(
+        "tokens.create",
+        { kind: "subscriber", name: "h", endpoint: { url: "https://10.0.0.5/hook" } },
+        ACME,
+      ),
+    ).rejects.toThrow("10.0.0.5");
+    await expect(
+      hosted.gateway.call(
+        "tokens.create",
+        {
+          kind: "subscriber",
+          name: "h",
+          endpoint: { url: URL_A },
+          delivery: { mode: "all", receipts: null },
+        },
+        ACME,
+      ),
+    ).rejects.toThrow("endpoint: ");
   });
 });
 

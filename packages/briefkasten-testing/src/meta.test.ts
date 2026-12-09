@@ -5,7 +5,9 @@ import { metaProblems } from "./audit";
 import { metaTest } from "./meta";
 
 // This package's own meta test, which also covers `metaTest`.
-metaTest({ root: new URL("..", import.meta.url), config });
+describe("the package's coverage", () => {
+  metaTest({ root: new URL("..", import.meta.url), config });
+});
 
 describe("the briefkasten packages", () => {
   it("each run the meta test", () => {

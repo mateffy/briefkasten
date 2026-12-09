@@ -18,6 +18,7 @@ import {
   type Token,
 } from "briefkasten";
 import { z } from "zod";
+import { TENANT_KEEP } from "./config-store";
 import { createGateway, type Gateway, type GatewayDeps } from "./gateway";
 import { memoryStores } from "./memory";
 
@@ -143,7 +144,7 @@ export const UNLIMITED: Limits = {
 export async function tokenFor(
   token: string,
   scope: Token["scope"],
-  more: Partial<Pick<Token, "project" | "filters" | "delivery">> = {},
+  more: Partial<Pick<Token, "project" | "filters" | "delivery" | "endpoint">> = {},
 ): Promise<Token> {
   return {
     scope,
@@ -152,6 +153,7 @@ export async function tokenFor(
     tokenSha256: await sha256Hex(token),
     createdAt: "2026-12-01T00:00:00.000Z",
     delivery: more.delivery ?? (scope === "subscribe" ? DEFAULT_DELIVERY : null),
+    endpoint: more.endpoint ?? null,
   };
 }
 
@@ -205,11 +207,7 @@ export function memoryConfig(
     apply: (name, mutation) => {
       const found = tenants.get(name);
       if (found !== undefined) {
-        const shape = applyMutation(found, mutation, {
-          secret: (value) => value,
-          token: (token) => token,
-          delivery: (token, policy) => ({ ...token, delivery: policy }),
-        });
+        const shape = applyMutation(found, mutation, TENANT_KEEP);
         tenants.set(name, { ...found, ...shape, version: found.version + 1 });
       }
       return Promise.resolve();

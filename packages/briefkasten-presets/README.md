@@ -36,6 +36,11 @@ hooks.on("billing:invoice.paid", async (event) => {
 });
 ```
 
+`standardWebhooks` verifies any sender that signs per [Standard Webhooks](https://www.standardwebhooks.com)
+(`webhook-*` or Svix's `svix-*` headers; `v1` with the `whsec_` secret, or `v2a` with the sender's
+`whpk_` public key and endpoint id as the `publicKey` and `endpointId` options). Clerk, OpenAI,
+Render and Resend use the same scheme.
+
 `ADAPTERS` is every built-in adapter: these presets and the ones with packages of their own
 (generic, GitHub, Linear, Nightwatch, PostHog, Sentry). `adapterRegistry()` serves them by id, as
 a gateway takes them. The main README has

@@ -4,7 +4,7 @@ import { compileFilter } from "../glob";
 import { recordOf } from "../object";
 import { encode, hmac, keyBytes } from "./codec";
 import { jwksCache, type JwksCache } from "./jwt";
-import type { Challenge, GenericSpec } from "./schema";
+import { DEFAULT_DEDUPE_SECONDS, type Challenge, type GenericSpec } from "./schema";
 import {
   atPath,
   jsonText,
@@ -14,6 +14,7 @@ import {
   valueOfTemplate,
   type Scope,
 } from "./template";
+import { endpointChallenge, standardId, toleranceOf } from "./standard";
 import { verifyDelivery, type Verified } from "./verify";
 
 /**
@@ -236,6 +237,12 @@ export class SpecInstance implements AdapterInstance {
     if (challenge !== undefined) {
       return this.challenge(challenge, base, verify);
     }
+    const endpointCheck = await endpointChallenge(spec.verify, base, this.options.secrets);
+    if (endpointCheck !== undefined) {
+      return endpointCheck === "unanswerable"
+        ? this.rejected("no key to answer the challenge with")
+        : { response: endpointCheck, events: [] };
+    }
     if (!spec.accepts.methods.some((method) => method === request.method)) {
       return answer(HTTP_METHOD_NOT_ALLOWED, { error: `${request.method} is not accepted here` });
     }
@@ -321,7 +328,7 @@ export class SpecInstance implements AdapterInstance {
     now: number,
   ): number | undefined | "stale" {
     const { verify } = this.options.spec;
-    const tolerance = "timestamp" in verify ? verify.timestamp?.toleranceSeconds : undefined;
+    const tolerance = toleranceOf(verify);
     if (verified.timestamp === "none") {
       return undefined;
     }
@@ -442,11 +449,13 @@ export class SpecInstance implements AdapterInstance {
     return out;
   }
 
+  /** The delivery id: the spec's, else Standard Webhooks' own, so a replay is not published. */
   private async dedupeOf(scope: Scope): Promise<Pick<NewEvent, "dedupe">> {
-    const { dedupe } = this.options.spec;
-    const id = dedupe === undefined ? undefined : await render(dedupe.id, scope);
-    return dedupe === undefined || id === undefined
+    const { dedupe, verify } = this.options.spec;
+    const id =
+      dedupe === undefined ? standardId(verify, scope.headers) : await render(dedupe.id, scope);
+    return id === undefined
       ? {}
-      : { dedupe: { id, ttlSeconds: dedupe.ttlSeconds } };
+      : { dedupe: { id, ttlSeconds: dedupe?.ttlSeconds ?? DEFAULT_DEDUPE_SECONDS } };
   }
 }

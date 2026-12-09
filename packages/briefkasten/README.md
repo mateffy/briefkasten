@@ -204,12 +204,40 @@ await send({
 const draft = withValues(github.events.pullRequest.opened(), { "pull_request.draft": true });
 ```
 
+## Standard Webhooks
+
+briefkasten speaks [Standard Webhooks](https://www.standardwebhooks.com) in and out: one
+implementation (`briefkasten/spec`, on WebCrypto), checked against the spec's test vectors.
+
+- **In:** the `standard-webhooks` preset (in `@briefkasten/presets`) verifies any sender that signs
+  that way (Svix and the providers it sends for, OpenAI, Render, PostHog, your own services):
+  `webhook-*` or `svix-*` headers, `v1` (HMAC-SHA256 with a `whsec_` secret, several during a
+  rotation) or `v2a` (Ed25519 with the sender's `whpk_` public key and endpoint id), a timestamp
+  within five minutes, and each `webhook-id` published once. A `webhook-challenge` (the spec's
+  endpoint verification) is answered. A custom source uses it with
+  `overrides: { verify: { scheme: "standard-webhooks" } }`.
+- **Out:** what briefkasten posts to your app is signed the same way, and `verifyWebhook` checks
+  it, with the raw body exactly as it came:
+
+```ts
+import { verifyWebhook } from "briefkasten";
+
+const body = await request.text();
+const verified = await verifyWebhook(request.headers, body, {
+  secrets: [process.env.BRIEFKASTEN_ENDPOINT_SECRET ?? ""], // whsec_…, several while rotating
+});
+if (!verified.ok) return new Response(verified.error, { status: 401 }); // too_old, no_match, …
+```
+
+`signWebhook`, `challengeResponse`, `newWebhookSecret` and `newWebhookKeyPair` (`whsk_`/`whpk_`)
+are there too. The Go, Python and Rust SDKs have the same `verify`.
+
 ## Adapters and the spec
 
 Every built-in adapter is a **preset**: data for one declarative engine (`briefkasten/spec`, on
 WebCrypto, so it runs in a Worker, on Node and in a browser). A spec says how a delivery is
 verified (a token, Basic auth, an HMAC of the body or of a signed-payload template with a
-timestamp, Ed25519, ECDSA or a JWT), which event, target and de-duplication id it becomes, how a
+timestamp, Standard Webhooks, Ed25519, ECDSA or a JWT), which event, target and de-duplication id it becomes, how a
 handshake is answered, and what is published. The generic adapter is the spec itself; a custom
 source passes its own as `overrides`. The main README lists
 [every adapter](https://github.com/mateffy/briefkasten#adapters) and the

@@ -87,6 +87,11 @@ export interface Env {
   readonly CONFIG_VERIFY_KEY_NEXT_ID?: string;
   /** The largest hook body, in bytes. */
   readonly MAX_BODY_BYTES?: string;
+  /**
+   * The gateway's Standard Webhooks secret key (`whsk_…`, a secret): every push is also signed
+   * with it (`v2a`), and the management API shows its public key.
+   */
+  readonly ENDPOINT_SIGNING_KEY?: string;
   readonly VERSION?: string;
   /** Where the objects live: `eu`, or `none` under `wrangler dev` ({@link jurisdictionOf}). */
   readonly JURISDICTION?: string;

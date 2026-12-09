@@ -1,17 +1,34 @@
 import { describe, expect, it } from "vitest";
 import { BriefkastenError } from "./errors";
-import type { TenantShape, Token } from "./model";
+import type { EndpointShape, TenantShape, Token } from "./model";
 import { applyMutation, type Keep, type Mutation } from "./mutations";
 
 type Shape = TenantShape<{ readonly ref: string }, string>;
 
-const keep: Keep<{ readonly ref: string }, string> = {
+interface Ref {
+  readonly ref: string;
+}
+
+/** A token as a string: its hash, and after a `#` which endpoint of `endpoints` it has. */
+const endpoints = new Map<string, EndpointShape<Ref>>();
+const keep: Keep<Ref, string> = {
   secret: (value, project, source, at) => ({ ref: `${project}/${source}@${at}=${value}` }),
   token: (token) => token.tokenSha256,
   delivery: (token, delivery) => `${token}+${delivery.mode}`,
+  endpointSecret: (value, subscriber, at) => ({ ref: `@${subscriber}@${at}=${value}` }),
+  endpointOf: (token) => endpoints.get(token) ?? null,
+  withEndpoint: (token, endpoint) => {
+    const [hash = ""] = token.split("#");
+    if (endpoint === null) {
+      return hash;
+    }
+    const kept = `${hash}#${endpoints.size}`;
+    endpoints.set(kept, endpoint);
+    return kept;
+  },
 };
 
-const token: Token = {
+const token: Omit<Token, "endpoint"> = {
   scope: "subscribe",
   project: null,
   filters: [],
@@ -170,5 +187,85 @@ describe("token.update", () => {
     expect(() =>
       applyMutation(shape, { kind: "token.update", name: "nobody", delivery: one }, keep),
     ).toThrow(BriefkastenError);
+  });
+});
+
+describe("an endpoint", () => {
+  const endpointOf = (shape: Shape, name: string): EndpointShape<Ref> | null =>
+    keep.endpointOf(shape.tokens[name] ?? "", name);
+
+  it("comes with a new subscriber, its first secret kept", () => {
+    const created = apply({
+      kind: "token.create",
+      name: "hooks",
+      token,
+      endpoint: { id: "ep_1", url: "https://app.example.com/hook", secret: "w1", at: 5 },
+    });
+    expect(endpointOf(created, "hooks")).toEqual({
+      id: "ep_1",
+      url: "https://app.example.com/hook",
+      secrets: [{ value: { ref: "@hooks@5=w1" }, expiresAt: null }],
+    });
+  });
+
+  it("is set, given a new URL and secret, and removed", () => {
+    const shape: Shape = { projects: {}, tokens: { hooks: "hash" } };
+    const set = applyMutation(
+      shape,
+      {
+        kind: "token.update",
+        name: "hooks",
+        endpoint: { kind: "set", id: "ep_1", url: "https://a.example/h", secret: "w1", at: 0 },
+      },
+      keep,
+    );
+    const changed = applyMutation(
+      set,
+      {
+        kind: "token.update",
+        name: "hooks",
+        endpoint: {
+          kind: "change",
+          url: "https://b.example/h",
+          rotate: { secret: "w2", graceSeconds: 10, at: 1000 },
+        },
+      },
+      keep,
+    );
+    expect(endpointOf(changed, "hooks")).toEqual({
+      id: "ep_1",
+      url: "https://b.example/h",
+      secrets: [
+        { value: { ref: "@hooks@1000=w2" }, expiresAt: null },
+        { value: { ref: "@hooks@0=w1" }, expiresAt: new Date(11_000).toISOString() },
+      ],
+    });
+    const renamed = applyMutation(
+      changed,
+      { kind: "token.update", name: "hooks", endpoint: { kind: "change" } },
+      keep,
+    );
+    expect(endpointOf(renamed, "hooks")).toEqual(endpointOf(changed, "hooks"));
+    const removed = applyMutation(
+      changed,
+      { kind: "token.update", name: "hooks", endpoint: { kind: "remove" } },
+      keep,
+    );
+    expect(removed.tokens["hooks"]).toBe("hash");
+  });
+
+  it("is changed only when there is one", () => {
+    const shape: Shape = { projects: {}, tokens: { hooks: "hash" } };
+    expect(() =>
+      applyMutation(
+        shape,
+        {
+          kind: "token.update",
+          name: "hooks",
+          endpoint: { kind: "change", url: "https://x.example" },
+        },
+        keep,
+      ),
+    ).toThrow("subscriber hooks has no endpoint");
   });
 });

@@ -63,12 +63,6 @@ export const SignatureSource = z.strictObject({
         assign: z.string().min(1).default("="),
         signatureKey: z.string().min(1),
       }),
-      /** Versioned signatures in a list: `v1,abc v1,def`. */
-      z.strictObject({
-        kind: z.literal("list"),
-        separator: z.string().min(1).default(" "),
-        versionPrefix: z.string().min(1),
-      }),
     ])
     .default({ kind: "plain", prefix: "" }),
 });
@@ -96,6 +90,23 @@ export const Verify = z.discriminatedUnion("scheme", [
     signature: SignatureSource,
     signed: Template.default("{body}"),
     timestamp: Timestamp.optional(),
+  }),
+  /**
+   * Standard Webhooks (https://www.standardwebhooks.com), whoever sends it: `v1` signatures
+   * verified with the source's `whsec_` secrets, `v2a` (and the older `v1a`) with the provider's
+   * `whpk_` public keys and the endpoint id it gave; the timestamp within `toleranceSeconds`.
+   * `headers` names them: `webhook-*` (the spec's), `svix-*` (Svix's own), or either. Its id is
+   * the delivery id (`dedupe`, unless the spec names another), so a replay is not published; a
+   * `webhook-challenge` (the spec's endpoint verification) is answered, never published.
+   */
+  z.strictObject({
+    scheme: z.literal("standard-webhooks"),
+    headers: z.enum(["webhook", "svix", "either"]).default("webhook"),
+    /** The provider's `whpk_` public keys, space-separated: a template (`{input:publicKey}`). */
+    publicKeys: Template.optional(),
+    /** The endpoint id the provider shared with its public key, for `v2a`. */
+    endpointId: Template.optional(),
+    toleranceSeconds: z.number().int().min(1).max(DAY_SECONDS).default(DEFAULT_TOLERANCE_SECONDS),
   }),
   /** An Ed25519 signature, made with the provider's private key. */
   z.strictObject({
@@ -180,7 +191,8 @@ export const Challenge = z.strictObject({
 });
 export type Challenge = z.output<typeof Challenge>;
 
-const DEFAULT_DEDUPE_SECONDS = 86_400;
+/** How long a delivery id is remembered, by default: a day. */
+export const DEFAULT_DEDUPE_SECONDS = 86_400;
 
 export const GenericSpec = z.strictObject({
   /** How a delivery is authenticated. Default: a bearer token, or `x-briefkasten-secret`. */

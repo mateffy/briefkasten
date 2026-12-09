@@ -1,4 +1,10 @@
-import { canonicalJson, toBase64Url, type DesiredConfig, type Token } from "briefkasten";
+import {
+  PUSH_DELIVERY,
+  canonicalJson,
+  toBase64Url,
+  type DesiredConfig,
+  type Token,
+} from "briefkasten";
 import { describe, expect, it } from "vitest";
 import { pulledConfigSource, storeConfigSource } from "./config-store";
 import { UNLIMITED, settingsFor, tenant } from "./test-kit";
@@ -6,7 +12,7 @@ import { memoryStores } from "./memory";
 
 function config(name: string, version = 1): DesiredConfig {
   return {
-    schema: 3,
+    schema: 4,
     tenant: name,
     version,
     issuedAt: "2026-12-03T09:00:00.000Z",
@@ -69,6 +75,7 @@ describe("tenants the instance keeps itself", () => {
       filters: [],
       tokenSha256: "0".repeat(64),
       createdAt: "now",
+      endpoint: null,
       delivery: { mode: "all", receipts: null },
     };
     await source.apply("t_a", { kind: "token.create", name: "laptop", token });
@@ -90,6 +97,37 @@ describe("tenants the instance keeps itself", () => {
     } as const;
     await source.apply("t_a", { kind: "token.update", name: "laptop", delivery: one });
     expect((await source.load()).tenants[0]?.tokens["laptop"]?.delivery).toEqual(one);
+    await source.apply("t_a", {
+      kind: "token.update",
+      name: "laptop",
+      delivery: PUSH_DELIVERY,
+      endpoint: {
+        kind: "set",
+        id: "ep_a",
+        url: "https://app.example.com/hook",
+        secret: "w1",
+        at: 0,
+      },
+    });
+    await source.apply("t_a", {
+      kind: "token.update",
+      name: "laptop",
+      endpoint: { kind: "change", rotate: { secret: "w2", graceSeconds: 60, at: 1000 } },
+    });
+    expect((await source.load()).tenants[0]?.tokens["laptop"]?.endpoint).toEqual({
+      id: "ep_a",
+      url: "https://app.example.com/hook",
+      secrets: [
+        { value: "w2", expiresAt: null },
+        { value: "w1", expiresAt: new Date(61_000).toISOString() },
+      ],
+    });
+    await source.apply("t_a", {
+      kind: "token.update",
+      name: "laptop",
+      endpoint: { kind: "remove" },
+    });
+    expect((await source.load()).tenants[0]?.tokens["laptop"]?.endpoint).toBeNull();
     expect(await admin?.replace(config("t_b", 7))).toBe(7);
     await admin?.delete("t_a");
     expect((await source.load()).tenants.map((each) => each.name)).toEqual(["t_b"]);

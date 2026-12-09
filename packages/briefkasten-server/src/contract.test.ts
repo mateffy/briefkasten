@@ -21,11 +21,12 @@ const TestAnswer = z.object({ event: z.object({ id: z.string() }) });
 
 const FIXTURE = join(import.meta.dirname, "contract", "data-plane.fixture.json");
 /** The fixture's content (canonical JSON), the same in briefkasten cloud's copy and its test. */
-const FIXTURE_SHA256 = "60932a999fc47735a52fd353e3de3179ac0effdf227bc9957498283b0629db10";
+const FIXTURE_SHA256 = "883b59cbcb25e95caa46cb821cf5450b16e0c51c82f9669df562d477b8af47ba";
 const TENANT = "t_hyc93ahxacw4";
 const ADMIN_TOKEN = "admin-token";
 const SUBSCRIBER_TOKEN = "bk_sub_0123456789abcdefghijABCDEFGHIJ0123456789";
 const WORKERS_TOKEN = "bk_sub_workers6789abcdefghijABCDEFGHIJ0123456789";
+const HOOKS_TOKEN = "bk_sub_hooks456789abcdefghijABCDEFGHIJ0123456789";
 /** A key for this test only: the private half is here so either side can sign the fixture again. */
 const TEST_SIGNING_KEY = "MC4CAQAwBQYDK2VwBCIEIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f";
 
@@ -72,7 +73,7 @@ async function signer(): Promise<{
 
 async function desired(version: number, status: "active" | "suspended"): Promise<DesiredConfig> {
   return {
-    schema: 3,
+    schema: 4,
     tenant: TENANT,
     version,
     issuedAt: "2026-12-03T09:00:00.000Z",
@@ -107,6 +108,7 @@ async function desired(version: number, status: "active" | "suspended"): Promise
         project: "acme-shop",
         tokenSha256: await sha256Hex(SUBSCRIBER_TOKEN),
         filters: [],
+        endpoint: null,
         // The default: every connection gets every event, nothing more on the wire.
         delivery: { mode: "all", receipts: null },
       },
@@ -116,6 +118,7 @@ async function desired(version: number, status: "active" | "suspended"): Promise
         project: null,
         tokenSha256: await sha256Hex(WORKERS_TOKEN),
         filters: [],
+        endpoint: null,
         delivery: {
           mode: "one",
           strategy: { kind: "sticky", key: "{target}" },
@@ -124,6 +127,34 @@ async function desired(version: number, status: "active" | "suspended"): Promise
             timeoutSeconds: 60,
             attempts: 5,
             backoff: { kind: "exponential", initialSeconds: 10, maxSeconds: 900 },
+            errors: true,
+          },
+        },
+      },
+      {
+        // A push subscriber: the gateway POSTs its events to its endpoint (Standard Webhooks).
+        id: "sub_h00ks00000000000",
+        name: "hooks",
+        project: "acme-shop",
+        tokenSha256: await sha256Hex(HOOKS_TOKEN),
+        filters: [],
+        endpoint: {
+          id: "ep_h00ks00000000000",
+          url: "https://app.example.com/webhooks/briefkasten",
+          secrets: [{ value: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw", expiresAt: null }],
+        },
+        delivery: {
+          mode: "one",
+          strategy: { kind: "round-robin" },
+          prefetch: 10,
+          receipts: {
+            timeoutSeconds: 30,
+            attempts: 10,
+            backoff: {
+              kind: "schedule",
+              seconds: [5, 300, 1800, 7200, 18_000, 36_000, 50_400, 72_000, 86_400],
+              jitter: 0.1,
+            },
             errors: true,
           },
         },

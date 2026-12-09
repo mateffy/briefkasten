@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/conformance",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "The language-neutral conformance suite of briefkasten's client libraries: the scenarios, and a scriptable fake gateway built from the real protocol code",
   "license": "MIT",
@@ -18,8 +18,8 @@
   },
   "scripts": {
     "build": "tsdown",
-    "gen": "tsdown && node dist/gateway.mjs --schema > scenario.schema.json",
-    "typecheck": "tsc --noEmit",
+    "generate": "node dist/gateway.mjs --schema > scenario.schema.json && oxfmt scenario.schema.json",
+    "typecheck": "tsgo --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "reference": "BRIEFKASTEN_CONFORMANCE_GATEWAY=dist/gateway.mjs vitest run src/reference.test.ts"

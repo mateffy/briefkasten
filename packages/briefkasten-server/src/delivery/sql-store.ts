@@ -33,6 +33,14 @@ CREATE TABLE IF NOT EXISTS delivery_open (
   redelivery INTEGER NOT NULL,
   UNIQUE (tenant, subscriber, event_id, instance)
 );
+CREATE TABLE IF NOT EXISTS delivery_endpoints (
+  tenant TEXT NOT NULL,
+  subscriber TEXT NOT NULL,
+  url TEXT NOT NULL,
+  disabled_ms INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  PRIMARY KEY (tenant, subscriber)
+);
 CREATE INDEX IF NOT EXISTS delivery_open_due ON delivery_open (tenant, state, lease_until_ms, not_before_ms);
 CREATE INDEX IF NOT EXISTS delivery_open_key ON delivery_open (tenant, subscriber, sticky_key);
 `;
@@ -55,6 +63,8 @@ const Row = z.object({
   redelivery: z.number(),
 });
 const CursorRow = z.object({ cursor: z.string().nullable() });
+const DisabledRow = z.object({ url: z.string(), disabled_ms: z.number(), reason: z.string() });
+const TABLES = ["delivery_groups", "delivery_open", "delivery_endpoints"];
 
 function openOf(row: unknown): OpenDelivery {
   const parsed = Row.parse(row);
@@ -192,9 +202,41 @@ export function sqlDeliveryStore(driver: SqlDriver): DeliveryStore {
           .all(`SELECT * FROM delivery_open ${sql} ORDER BY event_id, id`, ...values)
           .map(openOf);
       }),
+    disabled: (tenant, subscriber) =>
+      attempt(() => {
+        const [row] = driver.all(
+          "SELECT url, disabled_ms, reason FROM delivery_endpoints WHERE tenant = ? AND subscriber = ?",
+          tenant,
+          subscriber,
+        );
+        if (row === undefined) {
+          return undefined;
+        }
+        const parsed = DisabledRow.parse(row);
+        return { url: parsed.url, at: parsed.disabled_ms, reason: parsed.reason };
+      }),
+    setDisabled: (tenant, subscriber, state) =>
+      attempt(() => {
+        if (state === undefined) {
+          driver.run(
+            "DELETE FROM delivery_endpoints WHERE tenant = ? AND subscriber = ?",
+            tenant,
+            subscriber,
+          );
+        } else {
+          driver.run(
+            "INSERT OR REPLACE INTO delivery_endpoints (tenant, subscriber, url, disabled_ms, reason) VALUES (?, ?, ?, ?, ?)",
+            tenant,
+            subscriber,
+            state.url,
+            state.at,
+            state.reason,
+          );
+        }
+      }),
     dropSubscriber: (tenant, subscriber) =>
       attempt(() => {
-        for (const table of ["delivery_groups", "delivery_open"]) {
+        for (const table of TABLES) {
           driver.run(
             `DELETE FROM ${table} WHERE tenant = ? AND subscriber = ?`,
             tenant,
@@ -204,7 +246,7 @@ export function sqlDeliveryStore(driver: SqlDriver): DeliveryStore {
       }),
     dropTenant: (tenant) =>
       attempt(() => {
-        for (const table of ["delivery_groups", "delivery_open"]) {
+        for (const table of TABLES) {
           driver.run(`DELETE FROM ${table} WHERE tenant = ?`, tenant);
         }
       }),

@@ -1,4 +1,4 @@
-import type { SecretStore, Token } from "briefkasten";
+import { PUSH_DELIVERY, type SecretStore, type Token } from "briefkasten";
 import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -223,7 +223,7 @@ describe("a document's config source", () => {
       rotate: { secret: "s3", graceSeconds: 0, at: rotated + 1 },
     });
     expect(secrets.values).toEqual({ [`web/gh@${rotated + 1}`]: "s3" });
-    const token: Token = {
+    const token: Omit<Token, "endpoint"> = {
       scope: "subscribe",
       project: null,
       filters: [],
@@ -257,6 +257,77 @@ describe("a document's config source", () => {
     await expect(ts.apply("default", { kind: "project.create", project: "x" })).rejects.toThrow(
       "is a TypeScript config",
     );
+  });
+
+  it("keeps a push endpoint's secrets in the secret store, rotates them and drops them with it", async () => {
+    const dir = await directory();
+    const path = join(dir, "briefkasten.config.json");
+    await writeFile(path, JSON.stringify({ mode: "single" }));
+    const secrets = memorySecrets();
+    const source = documentConfigSource({ store: configFile(path), secrets, env: {} });
+    const token: Omit<Token, "endpoint"> = {
+      scope: "subscribe",
+      project: null,
+      filters: [],
+      tokenSha256: "0".repeat(64),
+      createdAt: "now",
+      delivery: PUSH_DELIVERY,
+    };
+    const url = "https://app.example.com/hook";
+    await source.apply("default", {
+      kind: "token.create",
+      name: "hooks",
+      token,
+      endpoint: { id: "ep_1", url, secret: "whsec_a", at: 1 },
+    });
+    const tokens = async (): Promise<Record<string, Record<string, unknown>>> =>
+      JSON.parse(await readFile(path, "utf8")).tokens;
+    expect((await tokens())["hooks"]?.["endpoint"]).toEqual({
+      id: "ep_1",
+      url,
+      secrets: [{ $secret: "@endpoint/hooks@1" }],
+    });
+    expect(secrets.values).toEqual({ "@endpoint/hooks@1": "whsec_a" });
+    const at = Date.parse("2026-12-08T12:00:00.000Z");
+    await source.apply("default", {
+      kind: "token.update",
+      name: "hooks",
+      endpoint: { kind: "change", rotate: { secret: "whsec_b", graceSeconds: 60, at } },
+    });
+    expect((await tokens())["hooks"]?.["endpoint"]).toEqual({
+      id: "ep_1",
+      url,
+      secrets: [
+        { $secret: `@endpoint/hooks@${at}` },
+        { value: { $secret: "@endpoint/hooks@1" }, expiresAt: "2026-12-08T12:01:00.000Z" },
+      ],
+    });
+    const [loaded] = (await source.load()).tenants;
+    expect(loaded?.tokens["hooks"]?.endpoint?.secrets.map((each) => each.value)).toEqual([
+      "whsec_b",
+      "whsec_a",
+    ]);
+    await source.apply("default", {
+      kind: "token.update",
+      name: "hooks",
+      endpoint: { kind: "remove" },
+    });
+    expect((await tokens())["hooks"]?.["endpoint"]).toBeUndefined();
+    expect(secrets.values).toEqual({});
+    await source.apply("default", {
+      kind: "token.update",
+      name: "hooks",
+      endpoint: { kind: "set", id: "ep_2", url, secret: "whsec_c", at: 2 },
+    });
+    expect(secrets.values).toEqual({ "@endpoint/hooks@2": "whsec_c" });
+    await source.apply("default", {
+      kind: "token.update",
+      name: "hooks",
+      endpoint: { kind: "change", url: "https://app.example.com/v2" },
+    });
+    expect((await tokens())["hooks"]?.["endpoint"]).toMatchObject({
+      url: "https://app.example.com/v2",
+    });
   });
 
   it("reads the process's environment when given none", async () => {

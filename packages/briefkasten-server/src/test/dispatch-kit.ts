@@ -5,6 +5,7 @@ import type {
   DeliveryPolicy,
   MeterEntry,
   Receipts,
+  Runtime,
   StoredEvent,
   StreamItem,
   Tenant,
@@ -16,6 +17,35 @@ import { createDispatcher, type Dispatcher } from "../delivery/dispatcher";
 import { applyEffects, type Effect } from "../delivery/effects";
 import { Connections, type Core, type Live } from "../delivery/run";
 import type { OpenDelivery } from "../delivery/store";
+import type { PushDeps } from "../delivery/push";
+
+/** How a gateway in a test POSTs to endpoints: nowhere, unless a test gives a fetch. */
+export function offlinePush(
+  runtime: Runtime,
+  more: Partial<Omit<PushDeps, "runtime">> = {},
+): PushDeps {
+  return {
+    fetch: () => Promise.reject(new Error("no network here")),
+    runtime,
+    mode: () => "personal",
+    signing: () => ({ signingKey: null, publicKey: null }),
+    userAgent: "briefkasten/test",
+    ...more,
+  };
+}
+
+/** An endpoint that never answers: its request ends only when it is aborted. */
+export function hanging(request: Request): Promise<Response> {
+  return new Promise((_resolve, reject) => {
+    const { signal } = request;
+    if (signal.aborted) {
+      reject(signal.reason);
+    }
+    signal.addEventListener("abort", () => {
+      reject(signal.reason);
+    });
+  });
+}
 
 /** The first of some rows; a test that expects one fails without. */
 export function only<T>(rows: readonly T[]): T {
@@ -44,6 +74,7 @@ export function subscriber(
     tokenSha256: "a".repeat(64),
     createdAt: "",
     delivery,
+    endpoint: null,
     ...more,
   };
 }

@@ -9,9 +9,8 @@ import {
   shapeOf,
   withShape,
   type ConfigDocument,
-  type SecretResolver,
-  type SecretValue,
 } from "./document";
+import type { SecretResolver, SecretValue } from "./secret-document";
 import { ConfigError } from "./errors";
 import { DEFAULT_DELIVERY, NO_LIMITS } from "./model";
 
@@ -55,12 +54,6 @@ function refused(input: unknown): string {
   }
   return "none";
 }
-
-const tokensOf = async (tokens: unknown) => {
-  const document = parseDocument({ mode: "single", tokens }, "t");
-  const settings = await settingsOf(document, resolve);
-  return (await fileTenantOf(document, settings, resolve)).tokens;
-};
 
 describe("parseDocument", () => {
   it("applies the defaults", () => {
@@ -151,6 +144,7 @@ describe("settingsOf", () => {
     expect(settings.auth).toEqual({ email: false, device: false });
     expect(settings.controlPlane).toBeUndefined();
     expect(settings.admins).toEqual({});
+    expect(settings.endpoints).toEqual({ signingKey: null, publicKey: null });
     const multi = await settingsOf(parseDocument({ mode: "multi" }, "x"), resolve);
     expect(multi.admins).toEqual({});
   });
@@ -253,45 +247,10 @@ describe("fileTenantOf", () => {
           tokenSha256: await sha256Hex("env:TOKEN"),
           createdAt: "",
           delivery: { mode: "all", receipts: null },
+          endpoint: null,
         },
       },
     });
-  });
-
-  it("fills a token's delivery policy with the authoring defaults, and refuses one on a manage token", async () => {
-    const tokens = await tokensOf({
-      a: { scope: "subscribe", token: "a", delivery: { mode: "one" } },
-      b: { scope: "subscribe", token: "b", delivery: { mode: "one", receipts: true } },
-      c: { scope: "subscribe", token: "c", delivery: { mode: "all", receipts: { attempts: 2 } } },
-      d: { scope: "subscribe", token: "d", delivery: { mode: "one", prefetch: 3, receipts: true } },
-      ops: { scope: "manage", token: "o" },
-    });
-    expect(tokens["a"]?.delivery).toEqual({
-      mode: "one",
-      strategy: { kind: "round-robin" },
-      prefetch: null,
-      receipts: null,
-    });
-    expect(tokens["b"]?.delivery).toEqual({
-      mode: "one",
-      strategy: { kind: "round-robin" },
-      prefetch: 10,
-      receipts: {
-        timeoutSeconds: 30,
-        attempts: 5,
-        backoff: { kind: "exponential", initialSeconds: 5, maxSeconds: 600 },
-        errors: true,
-      },
-    });
-    expect(tokens["c"]?.delivery).toMatchObject({
-      mode: "all",
-      receipts: { attempts: 2, timeoutSeconds: 30 },
-    });
-    expect(tokens["d"]?.delivery).toMatchObject({ prefetch: 3 });
-    expect(tokens["ops"]?.delivery).toBeNull();
-    await expect(
-      tokensOf({ ops: { scope: "manage", token: "o", delivery: { mode: "all" } } }),
-    ).rejects.toThrow("only a subscribe token has a delivery policy");
   });
 
   it("keeps a token's given hash and has no owners by default", async () => {

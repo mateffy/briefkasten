@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { canonicalJson, toBase64Url } from "./crypto";
-import { ConfigEnvelope, tenantOfDesired, verifyEnvelope, type DesiredConfig } from "./desired";
+import {
+  CheckedConfig,
+  ConfigEnvelope,
+  tenantOfDesired,
+  verifyEnvelope,
+  type DesiredConfig,
+} from "./desired";
+import { PUSH_DELIVERY } from "./endpoint";
 import { BriefkastenError } from "./errors";
 import { NO_LIMITS } from "./model";
 
 const config: DesiredConfig = {
-  schema: 3,
+  schema: 4,
   tenant: "acme",
   version: 3,
   issuedAt: "2026-12-01T00:00:00Z",
@@ -34,6 +41,7 @@ const config: DesiredConfig = {
       tokenSha256: "b".repeat(64),
       filters: ["web:**"],
       delivery: { mode: "all", receipts: null },
+      endpoint: null,
     },
   ],
 };
@@ -120,6 +128,7 @@ describe("tenantOfDesired", () => {
           tokenSha256: "b".repeat(64),
           createdAt: "2026-12-01T00:00:00Z",
           delivery: { mode: "all", receipts: null },
+          endpoint: null,
         },
       },
     });
@@ -154,6 +163,26 @@ describe("CheckedConfig", () => {
     expect(refused.error?.issues[0]?.message).toBe(
       "subscriber ci: the plan does not allow mode one",
     );
+  });
+
+  it("refuses an endpoint whose subscriber is not mode one with receipts, at its field", async () => {
+    const { envelope } = await signed();
+    const endpoint = {
+      id: "ep_1",
+      url: "https://app.example.com/hook",
+      secrets: [{ value: "whsec_x", expiresAt: null }],
+    };
+    const refused = ConfigEnvelope.safeParse({
+      ...envelope,
+      config: { ...envelope.config, subscribers: [{ ...config.subscribers[0], endpoint }] },
+    });
+    expect(refused.error?.issues[0]?.path).toEqual(["config", "subscribers", 0, "endpoint"]);
+    expect(refused.error?.issues[0]?.message).toMatch(
+      /^subscriber ci: a subscriber with an endpoint/,
+    );
+    const pushed = { ...config.subscribers[0], endpoint, delivery: PUSH_DELIVERY };
+    const accepted = CheckedConfig.parse({ ...config, subscribers: [pushed] });
+    expect(tenantOfDesired(accepted).tokens["ci"]?.endpoint).toEqual(endpoint);
   });
 
   it("gives each subscriber token its delivery policy", () => {

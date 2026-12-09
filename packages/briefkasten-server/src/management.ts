@@ -11,9 +11,18 @@ import {
   signingSecret,
   DEFAULT_GRACE_SECONDS,
   DEFAULT_DELIVERY,
+  PUSH_DELIVERY,
 } from "briefkasten";
 
-import { checkDelivery, deliveryHandlers, subscriberOf } from "./management-delivery";
+import {
+  checkDelivery,
+  checkEndpoint,
+  deliveryHandlers,
+  endpointChangeOf,
+  endpointView,
+  newEndpointOf,
+  subscriberOf,
+} from "./management-delivery";
 import { eventAndTenantHandlers } from "./management-events";
 import {
   scopeOf,
@@ -21,6 +30,7 @@ import {
   sourceCount,
   sourceView,
   streamUrlOf,
+  subscriberView,
   tokenView,
   need,
   type Handlers,
@@ -277,14 +287,16 @@ export function createHandlers(deps: ManagementDeps): Handlers {
       await change(tenant, { kind: "routes.set", project: input.project, routes: input.routes });
       return { routes: input.routes };
     },
-    "tokens.list": (input, context) => {
+    "tokens.list": async (input, context) => {
       const tenant = tenantFor(context);
       checkUnlimited(context);
-      return Promise.resolve({
-        tokens: Object.entries(tenant.tokens)
-          .map(([name, token]) => tokenView(name, token))
-          .filter((token) => input.kind === undefined || token.kind === input.kind),
-      });
+      const tokens = [];
+      for (const [name, token] of Object.entries(tenant.tokens)) {
+        tokens.push(tokenView(name, token, await endpointView(deps, tenant, name)));
+      }
+      return {
+        tokens: tokens.filter((token) => input.kind === undefined || token.kind === input.kind),
+      };
     },
     "tokens.create": async (input, context) => {
       const tenant = tenantFor(context);
@@ -313,10 +325,16 @@ export function createHandlers(deps: ManagementDeps): Handlers {
       if (tenant.tokens[input.name] !== undefined) {
         throw new BriefkastenError("conflict", `a token named ${input.name} exists`);
       }
-      const delivery = subscriber ? (input.delivery ?? DEFAULT_DELIVERY) : null;
+      const pushed = subscriber ? input.endpoint : undefined;
+      const delivery = subscriber
+        ? (input.delivery ?? (pushed === undefined ? DEFAULT_DELIVERY : PUSH_DELIVERY))
+        : null;
       if (delivery !== null) {
         checkDelivery(tenant, delivery);
+        checkEndpoint(deps, pushed?.url, delivery);
       }
+      const endpoint =
+        pushed === undefined ? undefined : newEndpointOf(deps.runtime, pushed.url, pushed.secret);
       const token = base62Token(subscriber ? "bk_sub" : "bk_pat", deps.runtime.random);
       const kept = {
         scope: subscriber ? ("subscribe" as const) : ("manage" as const),
@@ -326,19 +344,58 @@ export function createHandlers(deps: ManagementDeps): Handlers {
         createdAt: new Date(deps.runtime.now()).toISOString(),
         delivery,
       };
-      await change(tenant, { kind: "token.create", name: input.name, token: kept });
-      const view = tokenView(input.name, kept);
+      const updated = await change(tenant, {
+        kind: "token.create",
+        name: input.name,
+        token: kept,
+        ...(endpoint === undefined ? {} : { endpoint }),
+      });
+      const view = tokenView(
+        input.name,
+        { ...kept, endpoint: null },
+        await endpointView(deps, updated, input.name),
+      );
       return view.kind === "subscriber"
-        ? { ...view, token, streamUrl: streamUrlOf(deps.state().settings, tenant.name) }
+        ? {
+            ...view,
+            token,
+            streamUrl:
+              endpoint === undefined ? streamUrlOf(deps.state().settings, tenant.name) : null,
+            endpointSecret: endpoint?.secret ?? null,
+          }
         : { ...view, token };
     },
     "tokens.update": async (input, context) => {
       const tenant = tenantFor(context);
       checkUnlimited(context);
       const token = subscriberOf(tenant, input.id);
-      checkDelivery(tenant, input.delivery);
-      await change(tenant, { kind: "token.update", name: input.id, delivery: input.delivery });
-      return tokenView(input.id, { ...token, delivery: input.delivery });
+      const { endpoint } = token;
+      const { change: endpointChange, secret: endpointSecret } = endpointChangeOf(
+        deps.runtime,
+        input.id,
+        endpoint,
+        input,
+      );
+      // A subscriber given an endpoint takes the push default unless a policy is given.
+      const delivery =
+        input.delivery ?? (endpointChange?.kind === "set" ? PUSH_DELIVERY : token.delivery);
+      const url = input.endpoint === null ? undefined : (input.endpoint?.url ?? endpoint?.url);
+      checkDelivery(tenant, delivery);
+      checkEndpoint(deps, url, delivery);
+      const updated = await change(tenant, {
+        kind: "token.update",
+        name: input.id,
+        delivery,
+        ...(endpointChange === undefined ? {} : { endpoint: endpointChange }),
+      });
+      return {
+        ...subscriberView(
+          input.id,
+          { ...token, delivery },
+          await endpointView(deps, updated, input.id),
+        ),
+        endpointSecret,
+      };
     },
     "tokens.delete": async (input, context) => {
       const tenant = tenantFor(context);

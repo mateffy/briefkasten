@@ -192,6 +192,33 @@ SSE.
 pattern of exactly two parts is `source:event` (`AddressPattern` says what one means,
 `MatchesPattern` matches, `Event.Address` is what they match against).
 
+## Verifying a push delivery
+
+A gateway that pushes deliveries to your app's URL signs each one per
+[Standard Webhooks](https://www.standardwebhooks.com). Verify it on the raw body, exactly as it
+came:
+
+```go
+func receive(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	verified, err := briefkasten.VerifyWebhook(r.Header, body, briefkasten.WebhookVerifying{
+		Secrets: []string{os.Getenv("BRIEFKASTEN_ENDPOINT_SECRET")},
+	})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusUnauthorized)
+		return
+	}
+	_ = verified.ID // the idempotency key: the same on every attempt
+}
+```
+
+`Secrets` takes several `whsec_` secrets, so a rotation has no gap. For asymmetric signing give
+`PublicKeys` (`whpk_…`) and the `EndpointID` the gateway shared. The timestamp must be within
+`WebhookTolerance` (five minutes) of now, either way. A refusal is a `WebhookError`:
+`ErrWebhookMissingHeaders`, `ErrWebhookInvalidHeaders`, `ErrWebhookNoMatch`, `ErrWebhookTooOld` or
+`ErrWebhookTooNew` (match it with `errors.Is`). An endpoint verification challenge
+(`webhook-challenge`) is answered with `ChallengeResponse`.
+
 ## Errors
 
 Refusals are an `*briefkasten.Error` with a `Code` (`unauthorized`, `not_found`,

@@ -1,5 +1,4 @@
 import { definePreset, eventTable, presetAdapter } from "briefkasten";
-import { standardWebhooksId, standardWebhooksVerify } from "../schemes";
 
 /**
  * Resend (https://resend.com/docs/dashboard/webhooks/verify-webhooks-requests): sent by Svix
@@ -23,10 +22,9 @@ export const resend = presetAdapter(
     secret: { origin: "provider", format: "whsec", label: "Signing secret" },
     inputs: {},
     spec: {
-      verify: standardWebhooksVerify("svix"),
+      verify: { scheme: "standard-webhooks", headers: "svix" },
       event: { template: "{json:type}" },
       target: { template: "{json:data.email_id|data.id}" },
-      dedupe: { id: standardWebhooksId("svix") },
       respond: { accepted: { status: 200 } },
     },
     events: eventTable([

@@ -1,6 +1,7 @@
 import { adapterRegistry } from "@briefkasten/presets";
 import {
   BriefkastenError,
+  PUSH_DELIVERY,
   WS_PROTOCOL,
   readSse,
   type EventStore,
@@ -558,6 +559,39 @@ describe("the gateway's life", () => {
     });
     await gateway.reload();
     expect(gateway.hooks()).toHaveLength(1);
+    // Pushes go out over the platform's fetch: here to a port nothing listens on.
+    await config.apply("default", {
+      kind: "token.create",
+      name: "hooks",
+      token: {
+        scope: "subscribe",
+        project: null,
+        filters: [],
+        tokenSha256: "0".repeat(64),
+        createdAt: "",
+        delivery: PUSH_DELIVERY,
+      },
+      endpoint: {
+        id: "ep_hooks",
+        url: "http://127.0.0.1:9/hook",
+        secret: `whsec_${btoa("k".repeat(32))}`,
+        at: 0,
+      },
+    });
+    await gateway.reload();
+    const checked = await gateway.call(
+      "subscribers.verifyEndpoint",
+      { subscriber: "hooks" },
+      {
+        kind: "tenant",
+        tenant: "default",
+        scope: "manage",
+        name: "ops",
+        project: null,
+        filters: [],
+      },
+    );
+    expect(checked).toMatchObject({ verified: false, status: null });
     // Without a log, a failed start is silent.
     await gateway.start();
     await gateway.close();

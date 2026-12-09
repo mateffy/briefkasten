@@ -17,6 +17,7 @@ import {
   type Principal,
   type Settings,
 } from "briefkasten";
+import { lookup } from "node:dns/promises";
 import type { IncomingMessage } from "node:http";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
@@ -42,6 +43,11 @@ import { acceptWebSocket, rejectUpgrade } from "./websocket";
  */
 
 export const SECRETS_FILE = "briefkasten.secrets.json";
+
+/** The addresses a host name resolves to: a push to the internet only checks each of them. */
+export async function resolveHost(host: string): Promise<readonly string[]> {
+  return (await lookup(host, { all: true })).map((each) => each.address);
+}
 /** Who acts through the CLI's local target: whoever can edit the config file. */
 export const LOCAL: Principal = { kind: "admin", name: "local" };
 
@@ -169,6 +175,7 @@ export async function openInstance(options: InstanceOptions): Promise<OpenInstan
       from: [base, ...(options.adapterDirs ?? []), import.meta.dirname],
     }),
     ...(mailer === undefined ? {} : { mailer }),
+    resolveHost,
     log,
     ...(captureDir === undefined || captureDir === ""
       ? {}

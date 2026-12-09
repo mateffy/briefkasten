@@ -390,6 +390,22 @@ briefkasten dead-letters replay evt_1,evt_2 --subscriber workers   # or --all; d
 
 A subscriber with receipts refuses a client without `--ack` (`receipts_required`). `--instance` (default `BRIEFKASTEN_INSTANCE`) keeps an instance's sticky keys and its leases across a restart; `--prefetch` holds fewer events at once. Change a policy only when the user asks for it.
 
+### Push endpoints
+
+A subscriber can have an **endpoint** instead of connecting out: the gateway POSTs each event to that URL, signed per Standard Webhooks (`webhook-id`, `webhook-timestamp`, `webhook-signature`), as `{"type":"<source>.<event>","timestamp":"…","data":{…the event…}}`. The app verifies it with its signing secret (`verifyWebhook` from `briefkasten`, or any Standard Webhooks library). Use one when the receiver is a web app that takes webhooks, not a process that can stay connected.
+
+```bash
+briefkasten token create --name app --endpoint https://app.example.com/webhooks/briefkasten --json   # prints the token and the signing secret, once
+briefkasten token update <token id> --rotate-secret --grace 1d     # a new signing secret, once; the old one keeps signing for the grace
+briefkasten token update <token id> --endpoint https://app.example.com/v2/webhooks
+briefkasten token update <token id> --remove-endpoint              # it connects out again
+briefkasten subscriber verify app                                  # does the endpoint answer a Standard Webhooks challenge?
+briefkasten subscriber status app --json                           # the endpoint, retries, dead letters
+briefkasten subscriber enable app                                  # after it answered 410 Gone, which disables it
+```
+
+A 2xx answer is done. Other answers are retried on the Standard Webhooks schedule, from 5 seconds up to a day apart, ten attempts in all, and then the event is a dead letter. A `410 Gone` answer disables the endpoint: its events wait until `subscriber enable`. On the hosted service an endpoint must be `https` on the public internet.
+
 ## 5. From code
 
 **Client**: an app connects out and receives events (`npm install briefkasten`):

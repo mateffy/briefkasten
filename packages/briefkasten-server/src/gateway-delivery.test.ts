@@ -2,7 +2,7 @@ import type { DeliveryPolicy, Principal, StreamItem, Tenant } from "briefkasten"
 import { describe, expect, it, vi } from "vitest";
 import { memoryStores } from "./memory";
 import { gatewayDelivery } from "./gateway-delivery";
-import { ALL_RECEIPTS, subscriber } from "./test/dispatch-kit";
+import { ALL_RECEIPTS, offlinePush, subscriber } from "./test/dispatch-kit";
 import { T0 } from "./test/store-contract";
 import { multi, personal, tenant, tokenFor, type World } from "./test-kit";
 import { Fanout, type StreamSession } from "./stream";
@@ -10,13 +10,15 @@ import { Fanout, type StreamSession } from "./stream";
 function deliveryParts() {
   const { events, delivery: store } = memoryStores();
   const acme = tenant("acme", { tokens: { workers: subscriber(ALL_RECEIPTS) } });
+  const runtime = { now: () => T0, random: (size: number) => new Uint8Array(size) };
   return gatewayDelivery({
     store: events,
     delivery: store,
     fanout: new Fanout(),
-    runtime: { now: () => T0, random: (size) => new Uint8Array(size) },
+    runtime,
     log: () => undefined,
     tenant: (name) => (name === "acme" ? acme : undefined),
+    push: offlinePush(runtime),
   });
 }
 
@@ -63,6 +65,21 @@ describe("the gateway's delivery", () => {
     expect(session("")).toThrow("connect with the SDK");
     expect(session("?receipts=1&instance=%20")).toThrow("instance");
     expect(session("?receipts=1&instance=box").call(undefined).ended()).toBeUndefined();
+  });
+
+  it("refuses a stream to a subscriber whose events are POSTed to its endpoint", () => {
+    const parts = deliveryParts();
+    const endpoint = {
+      id: "ep_hooks",
+      url: "https://app.example.com/hook",
+      secrets: [{ value: "whsec_x", expiresAt: null }],
+    };
+    const acme = tenant("acme", { tokens: { hooks: subscriber(ALL_RECEIPTS, { endpoint }) } });
+    expect(() =>
+      parts.session(new URL("http://gw/api/v1/stream?receipts=1"), acme, "hooks", ALL_RECEIPTS, {
+        wants: () => true,
+      }),
+    ).toThrow("subscriber hooks has an endpoint");
   });
 });
 

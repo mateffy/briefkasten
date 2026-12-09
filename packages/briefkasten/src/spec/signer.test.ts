@@ -108,25 +108,28 @@ describe("signing what the verifier verifies", () => {
     expect(result.sent["stripe-signature"]).toMatch(/^t=1796558400,v1=[0-9a-f]{64}$/);
   });
 
-  it("signs Standard Webhooks: an id, a timestamp header, a whsec key and a v1 list", async () => {
-    const spec: GenericSpecInput = {
-      verify: {
-        scheme: "hmac",
-        key: "whsec",
-        encoding: "base64",
-        signature: {
-          from: { header: "webhook-signature" },
-          format: { kind: "list", versionPrefix: "v1," },
-        },
-        signed: "{header:webhook-id}.{header:webhook-timestamp}.{body}",
-        timestamp: { from: { header: "webhook-timestamp" } },
-      },
-    };
+  it("signs Standard Webhooks: an id, a timestamp and a v1 signature, under the spec's headers", async () => {
+    const spec: GenericSpecInput = { verify: { scheme: "standard-webhooks" } };
     const result = await roundTrip(spec, { type: "user.created" }, WHSEC);
     expect(result.status).toBe(202);
     expect(result.sent).toMatchObject({ "webhook-id": "dlv_1", "webhook-timestamp": "1796558400" });
+    expect(result.sent["webhook-signature"]).toMatch(/^v1,[A-Za-z0-9+/]{43}=$/);
+    const svix = await signerOf({ verify: { scheme: "standard-webhooks", headers: "svix" } })(
+      {},
+      { secret: WHSEC, now: NOW, id: "x" },
+      { "svix-id": "msg_given" },
+    );
+    expect(svix.headers).toMatchObject({ "svix-id": "msg_given", "svix-timestamp": "1796558400" });
     const unkeyed = await signerOf(spec)({}, { secret: "not-a-whsec", now: NOW, id: "x" });
-    expect(unkeyed.headers["webhook-signature"]).toBe("v1,");
+    expect(unkeyed.headers["webhook-signature"]).toBe("");
+  });
+
+  it("signs nothing with a secret that is no key in an HMAC's format", async () => {
+    const spec: GenericSpecInput = {
+      verify: { scheme: "hmac", key: "hex", signature: { from: { header: "x-sig" } } },
+    };
+    const signed = await signerOf(spec)({}, { secret: "not-hex", now: NOW, id: "x" });
+    expect(signed.headers["x-sig"]).toBe("");
   });
 
   it("writes a timestamp into the payload when the spec reads it there", async () => {

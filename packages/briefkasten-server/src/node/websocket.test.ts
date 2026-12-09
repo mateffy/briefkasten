@@ -247,7 +247,9 @@ describe("acceptWebSocket", () => {
     const server = await serve();
     const refused = await rawClient(server.port, "/refuse");
     expect(refused.response).toContain("HTTP/1.1 401 Unauthorized");
-    expect(refused.bytes().toString()).toContain('{"error":{"code":"unauthorized","message":"no token"}}');
+    expect(refused.bytes().toString()).toContain(
+      '{"error":{"code":"unauthorized","message":"no token"}}',
+    );
     const bad = await rawClient(server.port, "/teapot");
     expect(bad.response).toContain("HTTP/1.1 599 Refused");
     expect(bad.bytes().toString()).toContain('"code":"tenant_suspended"');

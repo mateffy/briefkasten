@@ -18,6 +18,9 @@ describe("briefkasten/spec", () => {
       "AdapterForm",
       "OptionField",
       "MIN_SECRET_LENGTH",
+      "verifyWebhook",
+      "signWebhook",
+      "challengeResponse",
     ]) {
       expect(name in spec, name).toBe(true);
     }

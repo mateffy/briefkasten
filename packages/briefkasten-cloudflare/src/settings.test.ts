@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { newWebhookKeyPair } from "briefkasten";
 import { fakeEnv } from "./test/fakes";
 import { envSecrets, maxBodyBytes, settingsOfEnv, verifyKeys } from "./settings";
 
@@ -70,5 +71,14 @@ describe("settingsOfEnv", () => {
     expect(settings.admins).toEqual({});
     expect(settings.controlPlane).toBeUndefined();
     expect(settings.server.publicUrl).toBeUndefined();
+    expect(settings.endpoints).toEqual({ signingKey: null, publicKey: null });
+    const unset = await settingsOfEnv(fakeEnv({ ENDPOINT_SIGNING_KEY: "" }));
+    expect(unset.endpoints.signingKey).toBeNull();
+  });
+
+  it("signs pushes with the gateway's key, and shows its public key", async () => {
+    const pair = await newWebhookKeyPair((size) => new Uint8Array(size).fill(2));
+    const settings = await settingsOfEnv(fakeEnv({ ENDPOINT_SIGNING_KEY: pair.secretKey }));
+    expect(settings.endpoints).toEqual({ signingKey: pair.secretKey, publicKey: pair.publicKey });
   });
 });

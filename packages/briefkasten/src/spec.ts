@@ -1,7 +1,7 @@
 /**
  * `briefkasten/spec`: the declarative webhook engine alone (the spec, its templates, verifiers and
- * signer, and presets), with no Node or runtime dependency: it runs in a Worker, on Node and in a
- * browser, on WebCrypto.
+ * signer, and presets) and Standard Webhooks (signing, verifying, endpoint verification), with no
+ * Node or runtime dependency: it runs in a Worker, on Node and in a browser, on WebCrypto.
  */
 export {
   Algorithm,
@@ -16,6 +16,34 @@ export {
   Verify,
 } from "./spec/schema";
 export type { GenericSpecInput } from "./spec/schema";
+export {
+  WEBHOOK_HEADERS,
+  WEBHOOK_TOLERANCE_SECONDS,
+  asymmetricSignature,
+  challengeResponse,
+  newChallenge,
+  newWebhookKeyPair,
+  newWebhookSecret,
+  publicKeyBytes,
+  publicKeyOf,
+  secretBytes,
+  secretKeyBytes,
+  signWebhook,
+  symmetricSignature,
+  validEndpointId,
+  verifyChallengeResponse,
+  verifyWebhook,
+  verifyWebhookValues,
+} from "./standard-webhooks";
+export type {
+  EndpointKey,
+  WebhookPayload,
+  WebhookRefusal,
+  WebhookSigning,
+  WebhookValues,
+  WebhookVerification,
+  WebhookVerifying,
+} from "./standard-webhooks";
 export { SpecInstance } from "./spec/engine";
 export type { Checks, EngineOptions, Refine, RefineContext, Refined } from "./spec/engine";
 export { jwksCache } from "./spec/jwt";

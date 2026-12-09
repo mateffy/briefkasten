@@ -113,7 +113,10 @@ describe("the Worker", () => {
 
     expect((await deliver("acme")).status).toBeLessThan(300);
     const since = wire(first).event.id;
-    const resumed = await subscribe(`${worker.url}/t/acme/api/v1/stream?since=${since}`, SUBSCRIBER_TOKEN);
+    const resumed = await subscribe(
+      `${worker.url}/t/acme/api/v1/stream?since=${since}`,
+      SUBSCRIBER_TOKEN,
+    );
     const [second] = await resumed.received(1);
     expect(wire(second).event.id > since).toBe(true);
     resumed.close();

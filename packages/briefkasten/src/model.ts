@@ -158,13 +158,31 @@ export const Strategy = z.discriminatedUnion("kind", [
 ]);
 export type Strategy = z.infer<typeof Strategy>;
 
-export const Backoff = z.object({
-  kind: z.enum(["fixed", "exponential"]),
-  /** The wait before the second attempt. */
-  initialSeconds: z.number().int().min(0).max(MAX_INITIAL_SECONDS),
-  /** The longest wait (exponential doubles up to it). */
-  maxSeconds: z.number().int().min(1).max(MAX_BACKOFF_SECONDS),
-});
+/** The longest list of waits a schedule may give. */
+const MAX_SCHEDULE = MAX_ATTEMPTS;
+
+/**
+ * How long a failed event waits before its next attempt. `fixed` waits the initial time each
+ * time; `exponential` doubles it up to the maximum; `schedule` waits the listed times in turn
+ * (the last one again once they are used up), each moved by up to `jitter` of itself either way,
+ * so a burst of failures does not come back as a burst.
+ */
+export const Backoff = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.enum(["fixed", "exponential"]),
+    /** The wait before the second attempt. */
+    initialSeconds: z.number().int().min(0).max(MAX_INITIAL_SECONDS),
+    /** The longest wait (exponential doubles up to it). */
+    maxSeconds: z.number().int().min(1).max(MAX_BACKOFF_SECONDS),
+  }),
+  z.object({
+    kind: z.literal("schedule"),
+    /** The wait after each failed attempt, in order: the first is the wait before attempt 2. */
+    seconds: z.array(z.number().int().min(0).max(MAX_BACKOFF_SECONDS)).min(1).max(MAX_SCHEDULE),
+    /** The share of a wait it may move by, either way (0.1: ±10%). */
+    jitter: z.number().min(0).max(1),
+  }),
+]);
 export type Backoff = z.infer<typeof Backoff>;
 
 /** Delivery receipts: each connection reports each event's outcome. An ack is a `done` receipt. */
@@ -219,6 +237,61 @@ export type DeliveryPolicy = z.infer<typeof DeliveryPolicy>;
 /** A subscriber's policy when none is chosen: every connection gets every event, no receipts. */
 export const DEFAULT_DELIVERY: DeliveryPolicy = { mode: "all", receipts: null };
 
+// ── Push endpoints: a subscriber whose events the gateway POSTs to an HTTP endpoint ──
+
+/**
+ * An endpoint's id: what its `v2a` signatures are made for (Standard Webhooks), so a signature
+ * for one endpoint does not verify at another. 1–64 of `A-Z a-z 0-9 _ -`: never a `.`.
+ */
+export const EndpointId = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,64}$/, "1–64 of A-Z a-z 0-9 _ - (no '.')");
+
+/** One of an endpoint's secrets, as the gateway keeps it. */
+export const StoredSecretValue = z.object({
+  value: z.string().min(1),
+  expiresAt: z.iso.datetime({ offset: true }).nullable(),
+});
+
+/**
+ * A push subscriber's endpoint: where the gateway POSTs each of its events, signed per Standard
+ * Webhooks with every live secret (`whsec_`, newest first; one being rotated out has an
+ * `expiresAt`). Whether it is disabled (it answered 410) is the gateway's state, not config.
+ */
+export const Endpoint = z.object({
+  id: EndpointId,
+  url: z.url({ protocol: /^https?$/ }).max(2048),
+  secrets: z.array(StoredSecretValue).min(1),
+});
+export type Endpoint = z.infer<typeof Endpoint>;
+
+/** An endpoint, generic over how a secret is held (its value, or where it is kept). */
+export interface EndpointShape<S> {
+  readonly id: string;
+  readonly url: string;
+  readonly secrets: readonly StoredSecret<S>[];
+}
+
+/**
+ * Why a subscriber's endpoint and delivery policy do not go together; nothing when they do. A
+ * push subscriber is a group of one instance, the endpoint, so it is mode `one` (its events wait
+ * in the log while the endpoint is away), and the HTTP answer is its receipt, so it has receipts.
+ */
+export function endpointPolicyRefusal(
+  endpoint: unknown,
+  delivery: DeliveryPolicy | null,
+): string | undefined {
+  if (endpoint === null || endpoint === undefined) {
+    return undefined;
+  }
+  if (delivery === null) {
+    return "only a subscriber has an endpoint";
+  }
+  return delivery.mode === "one" && delivery.receipts !== null
+    ? undefined
+    : "a subscriber with an endpoint has delivery mode one with receipts: the HTTP answer is its receipt";
+}
+
 /** A token as it is kept: only its hash. */
 export const Token = z
   .object({
@@ -231,10 +304,18 @@ export const Token = z
     createdAt: z.string(),
     /** A subscriber's delivery policy; `null` for a manage or admin token. */
     delivery: DeliveryPolicy.nullable(),
+    /** A push subscriber's endpoint; `null` for one that connects out, and for every other token. */
+    endpoint: Endpoint.nullable(),
   })
   .refine((token) => (token.scope === "subscribe") === (token.delivery !== null), {
     path: ["delivery"],
     message: "a subscribe token has a delivery policy, and only a subscribe token",
+  })
+  .superRefine((token, context) => {
+    const refusal = endpointPolicyRefusal(token.endpoint, token.delivery);
+    if (refusal !== undefined) {
+      context.addIssue({ code: "custom", path: ["endpoint"], message: refusal });
+    }
   });
 export type Token = z.infer<typeof Token>;
 

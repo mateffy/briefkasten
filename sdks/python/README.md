@@ -67,18 +67,18 @@ function in a thread. After a drop the inbox reconnects with backoff (a random w
 the delay to all of it, doubled after each failure up to 30 s) and resumes after the last event
 it handled (for a subscriber in mode `one`, the gateway keeps the group's place instead).
 
-| Option               | What it does                                                                |
-| -------------------- | --------------------------------------------------------------------------- |
-| `token`              | A subscriber token (`briefkasten token create`)                             |
-| `filters`            | Patterns; the gateway sends only the events that match one                  |
-| `project`            | Only this project's events                                                  |
+| Option               | What it does                                                                 |
+| -------------------- | ---------------------------------------------------------------------------- |
+| `token`              | A subscriber token (`briefkasten token create`)                              |
+| `filters`            | Patterns; the gateway sends only the events that match one                   |
+| `project`            | Only this project's events                                                   |
 | `since`              | Start after this event id, for example the last one you stored in `on_event` |
-| `on_event`           | Runs after each handled event (a function or a coroutine function)          |
+| `on_event`           | Runs after each handled event (a function or a coroutine function)           |
 | `transport`          | `"auto"` (the default: a WebSocket, else SSE), `"websocket"`, `"sse"`        |
-| `reconnect_delay_ms` | The first wait before a reconnect (1000 by default)                         |
-| `on_gap`             | Events after this id were missed: the gateway no longer had them            |
-| `on_hello`           | The gateway's hello (a subscriber in mode `one` or with receipts)           |
-| `ping_ms`            | How often a WebSocket says the text `ping` (30 000 by default)              |
+| `reconnect_delay_ms` | The first wait before a reconnect (1000 by default)                          |
+| `on_gap`             | Events after this id were missed: the gateway no longer had them             |
+| `on_hello`           | The gateway's hello (a subscriber in mode `one` or with receipts)            |
+| `ping_ms`            | How often a WebSocket says the text `ping` (30 000 by default)               |
 
 Every stream is `<url>/api/v1/stream`. The token goes in the `Authorization` header, and every
 request says `User-Agent: briefkasten-python/<version> (protocol 1.1)`. A WebSocket keeps itself
@@ -195,6 +195,39 @@ closes it gracefully, as the inbox does.
 `github:push`, `github:pull_request.*`, `*:issue.created`, `acme-shop:github:*:acme/shop:**`. A
 pattern of exactly two parts is `source:event` (`address_pattern` says what one means,
 `matches_pattern` matches, `event.address` is what they match against).
+
+## Verifying a push delivery
+
+A gateway that pushes deliveries to your app's URL signs each one per
+[Standard Webhooks](https://www.standardwebhooks.com). Verify it on the raw body, exactly as it
+came (here with Starlette; any framework's headers mapping works):
+
+```python
+import os
+
+from briefkasten_client import WebhookError, verify_webhook
+from starlette.requests import Request
+from starlette.responses import Response
+
+
+async def receive(request: Request) -> Response:
+    try:
+        verified = verify_webhook(
+            request.headers,
+            await request.body(),
+            secrets=[os.environ["BRIEFKASTEN_ENDPOINT_SECRET"]],
+        )
+    except WebhookError as refused:
+        return Response(refused.code, status_code=401)
+    print(verified.id)  # the idempotency key: the same on every attempt
+    return Response(status_code=204)
+```
+
+`secrets` takes several `whsec_` secrets, so a rotation has no gap. For asymmetric signing give
+`public_keys` (`whpk_…`) and the `endpoint_id` the gateway shared. The timestamp must be within
+`WEBHOOK_TOLERANCE_SECONDS` (five minutes) of now, either way. A refusal raises `WebhookError`;
+its `code` is `missing_headers`, `invalid_headers`, `no_match`, `too_old` or `too_new`. An
+endpoint verification challenge (`webhook-challenge`) is answered with `challenge_response`.
 
 ## Errors
 

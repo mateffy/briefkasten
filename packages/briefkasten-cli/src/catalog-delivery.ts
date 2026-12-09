@@ -1,4 +1,5 @@
-import type { DeliveryPolicy, EventSummary } from "briefkasten";
+import type { DeliveryPolicy, EndpointView, EventSummary } from "briefkasten";
+import type { Io } from "./deps";
 import type { Field } from "./ops";
 import { table } from "./output";
 import { printer, type Group } from "./print";
@@ -22,6 +23,23 @@ export function policyLine(policy: DeliveryPolicy): string {
       : `receipts ${policy.receipts.timeoutSeconds}s ×${policy.receipts.attempts}${policy.receipts.errors ? "" : " (no errors)"}`,
   );
   return parts.join(", ");
+}
+
+/** Where a push subscriber's events go, and whether they do: `POSTs to https://… (disabled: …)`. */
+export function endpointLine(endpoint: EndpointView): string {
+  const state =
+    endpoint.status === "active"
+      ? ""
+      : ` (disabled since ${endpoint.disabledAt ?? "-"}: ${endpoint.disabledReason ?? "-"})`;
+  return `POSTs to ${endpoint.url}${state}`;
+}
+
+/** What a command that made a push endpoint secret prints: the secret, once. */
+export function showEndpointSecret(secret: string | null, io: Io): void {
+  if (secret !== null) {
+    io.out(`  signing secret: ${secret}`);
+    io.out("  The signing secret is shown only now: the endpoint verifies with it.");
+  }
 }
 
 /** An event's outcomes in a few words: `2 done, 1 failed, 1 dead`. */
@@ -71,6 +89,9 @@ export const SUBSCRIBER_GROUP = {
       fields: [{ arg: "subscriber", description: "The subscriber's name", kind: "positional" }],
       print: printer("delivery.status", (output, io) => {
         io.out(`${output.subscriber}: ${policyLine(output.delivery)}`);
+        if (output.endpoint !== null) {
+          io.out(`  ${endpointLine(output.endpoint)}`);
+        }
         for (const line of table(
           output.instances.map((each) => [
             each.instance,
@@ -81,7 +102,7 @@ export const SUBSCRIBER_GROUP = {
         )) {
           io.out(`  ${line}`);
         }
-        if (output.instances.length === 0) {
+        if (output.instances.length === 0 && output.endpoint === null) {
           io.out("  no instance connected");
         }
         io.out(
@@ -90,6 +111,28 @@ export const SUBSCRIBER_GROUP = {
         io.out(
           `  failure rate: ${rate(output.errorRate.lastHour.rate)} last hour, ${rate(output.errorRate.lastDay.rate)} last 24 hours`,
         );
+      }),
+    },
+    {
+      name: "enable",
+      op: "subscribers.enableEndpoint",
+      description:
+        "POST to a subscriber's endpoint again after it answered 410 Gone: what waited goes out",
+      fields: [{ arg: "subscriber", description: "The subscriber's name", kind: "positional" }],
+      print: printer("subscribers.enableEndpoint", (output, io) => {
+        io.out(
+          `${output.enabled ? "enabled" : "was not disabled"}: ${endpointLine(output.endpoint)}`,
+        );
+      }),
+    },
+    {
+      name: "verify",
+      op: "subscribers.verifyEndpoint",
+      description:
+        "Check that a subscriber's endpoint answers a Standard Webhooks challenge with its secret",
+      fields: [{ arg: "subscriber", description: "The subscriber's name", kind: "positional" }],
+      print: printer("subscribers.verifyEndpoint", (output, io) => {
+        io.out(output.verified ? "verified" : `not verified: ${output.error ?? "-"}`);
       }),
     },
   ],

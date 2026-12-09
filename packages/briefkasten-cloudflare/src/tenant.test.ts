@@ -1,4 +1,4 @@
-import type { DesiredConfig } from "briefkasten";
+import { PUSH_DELIVERY, verifyWebhook, type DesiredConfig } from "briefkasten";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Directory, directoryClient } from "./directory";
 import {
@@ -36,6 +36,7 @@ async function setup(
     readonly directory?: Env["DIRECTORY"];
     readonly state?: FakeState;
     readonly keys?: Keys;
+    readonly outbound?: (request: Request) => Promise<Response>;
   } = {},
 ): Promise<Setup> {
   const keys = options.keys ?? (await signingKeys());
@@ -55,6 +56,7 @@ async function setup(
     factory: fakeFactory,
     now: () => clock.now,
     log: (line) => logs.push(line),
+    ...(options.outbound === undefined ? {} : { outbound: options.outbound }),
   });
   return { host, state, env, keys, logs, clock };
 }
@@ -186,6 +188,47 @@ describe("TenantHost", () => {
     expect((await deliver(s)).status).toBeLessThan(300);
     await tick();
     expect(s.state.alarm).toBe(T0 + 30_000);
+  });
+
+  it("POSTs to a push subscriber's endpoint, signed, and retries on the alarm", async () => {
+    const requests: Request[] = [];
+    const answers = [500];
+    const s = await setup({
+      outbound: (request) => {
+        requests.push(request);
+        return Promise.resolve(new Response(null, { status: answers.shift() ?? 204 }));
+      },
+    });
+    const secret = `whsec_${btoa("e".repeat(32))}`;
+    const base = await desiredConfig("acme", 1);
+    await push(s, {
+      ...base,
+      subscribers: base.subscribers.map((each) => ({
+        ...each,
+        delivery: PUSH_DELIVERY,
+        endpoint: {
+          id: "ep_acme",
+          url: "https://app.example.com/hook",
+          secrets: [{ value: secret, expiresAt: null }],
+        },
+      })),
+    });
+    expect((await deliver(s)).status).toBeLessThan(300);
+    await vi.waitFor(() => {
+      expect(requests).toHaveLength(1);
+    });
+    const [first] = requests;
+    const body = (await first?.text()) ?? "";
+    expect(
+      await verifyWebhook(first?.headers ?? new Headers(), body, { secrets: [secret], now: T0 }),
+    ).toMatchObject({ ok: true });
+    await vi.waitFor(() => {
+      expect(s.state.alarm).toBeGreaterThan(T0);
+    });
+    s.clock.now = s.state.alarm ?? T0;
+    await s.host.alarm();
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.headers.get("webhook-id")).toBe(first?.headers.get("webhook-id"));
   });
 
   it("serves the stream as SSE without an upgrade", async () => {

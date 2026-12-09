@@ -1,10 +1,17 @@
-import { byLogOrder, matchesOpen, type DeliveryStore, type OpenDelivery } from "./store";
+import {
+  byLogOrder,
+  matchesOpen,
+  type DeliveryStore,
+  type EndpointDisabled,
+  type OpenDelivery,
+} from "./store";
 
 const key = (tenant: string, id: string): string => `${tenant}\u0000${id}`;
 
 /** The dispatcher's state in this process: for tests and the memory event store. */
 export function memoryDeliveryStore(): DeliveryStore {
   const cursors = new Map<string, string | null>();
+  const disabled = new Map<string, EndpointDisabled>();
   const open = new Map<string, OpenDelivery>();
   const remove = (keep: (delivery: OpenDelivery) => boolean): void => {
     for (const [id, delivery] of open) {
@@ -47,15 +54,27 @@ export function memoryDeliveryStore(): DeliveryStore {
       Promise.resolve(
         [...open.values()].filter((each) => matchesOpen(each, query)).toSorted(byLogOrder),
       ),
+    disabled: (tenant, subscriber) => Promise.resolve(disabled.get(key(tenant, subscriber))),
+    setDisabled: (tenant, subscriber, state) => {
+      if (state === undefined) {
+        disabled.delete(key(tenant, subscriber));
+      } else {
+        disabled.set(key(tenant, subscriber), state);
+      }
+      return Promise.resolve();
+    },
     dropSubscriber: (tenant, subscriber) => {
       cursors.delete(key(tenant, subscriber));
+      disabled.delete(key(tenant, subscriber));
       remove((each) => each.tenant !== tenant || each.subscriber !== subscriber);
       return Promise.resolve();
     },
     dropTenant: (tenant) => {
-      for (const name of cursors.keys()) {
-        if (name.startsWith(`${tenant}\u0000`)) {
-          cursors.delete(name);
+      for (const map of [cursors, disabled]) {
+        for (const name of map.keys()) {
+          if (name.startsWith(`${tenant}\u0000`)) {
+            map.delete(name);
+          }
         }
       }
       remove((each) => each.tenant !== tenant);

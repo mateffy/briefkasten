@@ -1,6 +1,7 @@
 import {
   GenericSpec,
   liveSecrets,
+  newWebhookSecret,
   signerOf,
   type AdapterInstance,
   type Fixture,
@@ -25,7 +26,7 @@ const HOUR_MS = 3_600_000;
 export function testSecret(format: SecretFormat, seed = "k"): string {
   const bytes = seed.repeat(32);
   if (format === "whsec") {
-    return `whsec_${btoa(bytes)}`;
+    return newWebhookSecret((size) => new TextEncoder().encode(seed.repeat(size)));
   }
   if (format === "base64") {
     return btoa(bytes);

@@ -63,9 +63,7 @@ export {
   ConfigDocument,
   DEFAULT_MAX_BODY_BYTES,
   DEFAULT_PORT,
-  SecretValue,
   SourceDocument,
-  TokenDocument,
   configSubscriber,
   fileTenantOf,
   parseDocument,
@@ -77,10 +75,13 @@ export type {
   ConfigDocumentInput,
   ControlPlaneSettings,
   MailSettings,
-  SecretResolver,
   Settings,
   StoreSettings,
 } from "./document";
+export { SecretEntry, SecretValue, secretEntryOf, storedSecretOf } from "./secret-document";
+export type { SecretResolver } from "./secret-document";
+export { EndpointDocument, TokenDocument, endpointIdOf } from "./token-document";
+export type { EndpointSettings } from "./token-document";
 export { BriefkastenError, ConfigError, ERROR_STATUS, apiErrorOf, zodErrorSummary } from "./errors";
 export type { ErrorCode } from "./errors";
 export {
@@ -115,10 +116,11 @@ export type {
 export { configPath, loadConfig, loadConfigFile } from "./load";
 export type { AnyApp, LoadedFile } from "./load";
 export * from "./model";
+export * from "./endpoint";
 export { MODES, hookPath, hookUrl } from "./modes";
 export type { HookAddress, HookPath, ModePreset } from "./modes";
 export { applyMutation } from "./mutations";
-export type { Keep, Mutation } from "./mutations";
+export type { EndpointChange, Keep, Mutation, NewEndpoint } from "./mutations";
 export { openApiDocument } from "./openapi";
 export * from "./ports";
 export * from "./protocol";

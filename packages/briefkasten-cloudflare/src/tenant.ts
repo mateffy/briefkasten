@@ -75,6 +75,8 @@ export interface TenantHostDeps {
   readonly factory: SocketFactory;
   readonly now?: () => number;
   readonly log?: (message: string) => void;
+  /** How the gateway POSTs to push endpoints (default: the Worker's `fetch`). */
+  readonly outbound?: (request: Request) => Promise<Response>;
 }
 
 /** What an open object runs: its tenant's gateway, config and stream sockets. */
@@ -180,6 +182,7 @@ export class TenantHost {
       log: this.log,
       runtime: { now: this.now, random: (size) => crypto.getRandomValues(new Uint8Array(size)) },
       ...(env.VERSION === undefined ? {} : { version: env.VERSION }),
+      ...(this.deps.outbound === undefined ? {} : { outbound: this.deps.outbound }),
     });
     const sockets = new Sockets({
       gateway,

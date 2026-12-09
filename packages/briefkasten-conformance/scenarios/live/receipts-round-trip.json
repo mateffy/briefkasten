@@ -78,6 +78,7 @@
           "delivery": {
             "$any": true
           },
+          "endpoint": null,
           "instances": {
             "$any": true
           },

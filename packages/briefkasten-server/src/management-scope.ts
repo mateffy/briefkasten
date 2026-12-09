@@ -20,10 +20,15 @@ import {
   type StoredEvent,
   type Tenant,
   type TenantAdmin,
+  type DeliveryPolicy,
+  type EndpointView,
+  type SubscriberTokenView,
   type TokenView,
 } from "briefkasten";
 import type { Login } from "./auth";
 import type { DeliveryDriver } from "./delivery/driver";
+import type { PushEndpoints } from "./delivery/endpoints";
+import type { PushDeps } from "./delivery/push";
 import type { DeliveryStore } from "./delivery/store";
 import type { Ingest } from "./ingest";
 import { monthStart, type Budget } from "./limits";
@@ -59,6 +64,9 @@ export interface ManagementDeps {
   readonly delivery: DeliveryStore;
   readonly fanout: Fanout;
   readonly driver: DeliveryDriver;
+  /** The push endpoints: disable and enable, and how they are POSTed to (the verification check). */
+  readonly endpoints: PushEndpoints;
+  readonly push: PushDeps;
   readonly ingest: Ingest;
   readonly login: Login;
   readonly budget: Budget;
@@ -109,18 +117,35 @@ export function sourceView(settings: GatewayState["settings"], ref: SourceRef): 
   };
 }
 
-/** A kept token as the API shows it; a token's id on a self-hosted instance is its name. */
-export function tokenView(name: string, token: Tenant["tokens"][string]): TokenView {
+/** A subscriber as the API shows it. */
+export function subscriberView(
+  name: string,
+  token: Tenant["tokens"][string] & { readonly delivery: DeliveryPolicy },
+  endpoint: EndpointView | null,
+): SubscriberTokenView {
+  return {
+    id: name,
+    kind: "subscriber",
+    name,
+    project: token.project,
+    filters: [...token.filters],
+    delivery: token.delivery,
+    endpoint,
+    createdAt: token.createdAt,
+  };
+}
+
+/**
+ * A kept token as the API shows it; a token's id on a self-hosted instance is its name. A push
+ * subscriber's endpoint is shown as `endpoint` gives it (its state is the dispatcher's).
+ */
+export function tokenView(
+  name: string,
+  token: Tenant["tokens"][string],
+  endpoint: EndpointView | null,
+): TokenView {
   return token.scope === "subscribe" && token.delivery !== null
-    ? {
-        id: name,
-        kind: "subscriber",
-        name,
-        project: token.project,
-        filters: [...token.filters],
-        delivery: token.delivery,
-        createdAt: token.createdAt,
-      }
+    ? subscriberView(name, { ...token, delivery: token.delivery }, endpoint)
     : { id: name, kind: "management", name, scopes: [token.scope], createdAt: token.createdAt };
 }
 

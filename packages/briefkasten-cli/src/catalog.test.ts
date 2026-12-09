@@ -153,7 +153,17 @@ describe("the human output", () => {
       project: null,
       filters: [],
       delivery: { mode: "all", receipts: null },
+      endpoint: null,
       createdAt: "t",
+    };
+    const endpoint = {
+      id: "ep_1",
+      url: "https://app.example.com/hook",
+      status: "active",
+      disabledReason: null,
+      disabledAt: null,
+      liveSecrets: 1,
+      publicKey: null,
     };
     const manager = {
       id: "tok_1",
@@ -164,7 +174,12 @@ describe("the human output", () => {
     };
     const stream = "https://hooks.example.com/t/t_1/api/v1/stream";
     expect(
-      show(spec("token", "create"), { ...token, token: "bk_sub_1", streamUrl: stream }),
+      show(spec("token", "create"), {
+        ...token,
+        token: "bk_sub_1",
+        streamUrl: stream,
+        endpointSecret: null,
+      }),
     ).toEqual([
       "subscriber token ci",
       "  bk_sub_1",
@@ -177,8 +192,25 @@ describe("the human output", () => {
         project: "acme-shop",
         token: "bk_sub_1",
         streamUrl: stream,
+        endpointSecret: null,
       })[0],
     ).toBe("subscriber token ci (project acme-shop)");
+    expect(
+      show(spec("token", "create"), {
+        ...token,
+        endpoint,
+        token: "bk_sub_1",
+        streamUrl: null,
+        endpointSecret: "whsec_1",
+      }),
+    ).toEqual([
+      "subscriber token ci",
+      "  bk_sub_1",
+      "  POSTs to https://app.example.com/hook",
+      "  signing secret: whsec_1",
+      "  The signing secret is shown only now: the endpoint verifies with it.",
+      "  The token is shown only now: store it where its client reads it.",
+    ]);
     expect(show(spec("token", "create"), { ...manager, token: "bk_pat_1" })).toEqual([
       "management token deploy (read, write)",
       "  bk_pat_1",
@@ -196,20 +228,31 @@ describe("the human output", () => {
       show(spec("token", "ls"), {
         tokens: [
           token,
-          { ...token, id: "m", name: "m", project: "p", filters: ["a", "b"] },
+          { ...token, id: "m", name: "m", project: "p", filters: ["a", "b"], endpoint },
           manager,
         ],
       }),
     ).toEqual([
-      "ci     ci      subscriber  *  -           all, no receipts",
-      "m      m       subscriber  p  a,b         all, no receipts",
-      "tok_1  deploy  management  *  read,write  -",
+      "ci     ci      subscriber  *  -           all, no receipts  stream",
+      "m      m       subscriber  p  a,b         all, no receipts  POSTs to https://app.example.com/hook",
+      "tok_1  deploy  management  *  read,write  -                 -",
     ]);
     expect(show(spec("token", "rm"), { deleted: true })).toEqual(["token deleted"]);
-    expect(show(spec("token", "update"), { ...token, delivery: STICKY })).toEqual([
+    expect(
+      show(spec("token", "update"), { ...token, delivery: STICKY, endpointSecret: null }),
+    ).toEqual(["ci: one, sticky {target}, prefetch 10, receipts 30s ×5", "  connects out"]);
+    expect(
+      show(spec("token", "update"), {
+        ...token,
+        delivery: STICKY,
+        endpoint: { ...endpoint, status: "disabled", disabledAt: "t", disabledReason: "gone" },
+        endpointSecret: "whsec_2",
+      }).slice(0, 3),
+    ).toEqual([
       "ci: one, sticky {target}, prefetch 10, receipts 30s ×5",
+      "  POSTs to https://app.example.com/hook (disabled since t: gone)",
+      "  signing secret: whsec_2",
     ]);
-    expect(show(spec("token", "update"), manager)).toEqual(["deploy: -"]);
   });
 
   it("an event's deliveries, attempt by attempt, and the last error", () => {
@@ -282,6 +325,7 @@ describe("the human output", () => {
     const status = {
       subscriber: "workers",
       delivery: STICKY,
+      endpoint: null,
       instances: [instance, { ...instance, instance: "b", lastReceiptAt: "t1" }],
       backlog: 4,
       parked: 1,
@@ -317,6 +361,37 @@ describe("the human output", () => {
       "  backlog -, parked 1, retrying 2, dead 3",
       "  failure rate: 25% last hour, - last 24 hours",
     ]);
+    const endpoint = {
+      id: "ep_1",
+      url: "https://app.example.com/hook",
+      status: "active",
+      disabledReason: null,
+      disabledAt: null,
+      liveSecrets: 1,
+      publicKey: null,
+    };
+    expect(
+      show(spec("subscriber", "status"), { ...status, endpoint, instances: [] }).slice(0, 3),
+    ).toEqual([
+      "workers: one, sticky {target}, prefetch 10, receipts 30s ×5",
+      "  POSTs to https://app.example.com/hook",
+      "  backlog 4, parked 1, retrying 2, dead 3",
+    ]);
+    expect(show(spec("subscriber", "enable"), { enabled: true, endpoint })).toEqual([
+      "enabled: POSTs to https://app.example.com/hook",
+    ]);
+    expect(show(spec("subscriber", "enable"), { enabled: false, endpoint })).toEqual([
+      "was not disabled: POSTs to https://app.example.com/hook",
+    ]);
+    expect(
+      show(spec("subscriber", "verify"), { verified: true, status: 204, error: null }),
+    ).toEqual(["verified"]);
+    expect(
+      show(spec("subscriber", "verify"), { verified: false, status: null, error: "down" }),
+    ).toEqual(["not verified: down"]);
+    expect(
+      show(spec("subscriber", "verify"), { verified: false, status: 200, error: null }),
+    ).toEqual(["not verified: -"]);
     const letter = {
       subscriber: "workers",
       id: "e1",

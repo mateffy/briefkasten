@@ -50,8 +50,8 @@ async function hex(message: string, secret = SECRET): Promise<string> {
 }
 
 describe("signatures", () => {
-  it("read plain, pairs and list formats", async () => {
-    const each = scope({ a: "sha256=abc", b: "t=1, v1=x,v1=y,v0=z,bad", c: "v1,a v2,b v1,c" });
+  it("read plain and pairs formats", async () => {
+    const each = scope({ a: "sha256=abc", b: "t=1, v1=x,v1=y,v0=z,bad" });
     expect(
       await signaturesOf(
         { from: { header: "a" }, format: { kind: "plain", prefix: "sha256=" } },
@@ -85,14 +85,6 @@ describe("signatures", () => {
         ["v0", "z"],
       ]),
     });
-    expect(
-      (
-        await signaturesOf(
-          { from: { header: "c" }, format: { kind: "list", separator: " ", versionPrefix: "v1," } },
-          each,
-        )
-      ).values,
-    ).toEqual(["a", "c"]);
     expect(
       (
         await signaturesOf(
@@ -416,5 +408,61 @@ describe("ecdsa", () => {
         )
       ).ok,
     ).toBe(false);
+  });
+});
+
+describe("standard webhooks", () => {
+  const WHSEC = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
+  const SIGNED = {
+    "svix-id": "msg_p5jXN8AQM9LWM0D4loKWxJek",
+    "svix-timestamp": "1614265330",
+    "svix-signature": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+  };
+  const body = { body: new TextEncoder().encode('{"test": 2432232314}') };
+
+  it("verifies v1 with the source's secrets under the headers the spec names, leaving the timestamp to the engine", async () => {
+    const either = Verify.parse({ scheme: "standard-webhooks", headers: "either" });
+    expect(await verifyDelivery(either, context(SIGNED, body, ["whsec_other", WHSEC]))).toEqual({
+      ok: true,
+      secret: WHSEC,
+      timestamp: 1_614_265_330_000,
+    });
+    const webhook = Verify.parse({ scheme: "standard-webhooks" });
+    expect(await verifyDelivery(webhook, context(SIGNED, body, [WHSEC]))).toEqual({ ok: false });
+    expect(
+      await verifyDelivery(webhook, context({ ...SIGNED, "webhook-id": "" }, body, [WHSEC])),
+    ).toEqual({ ok: false });
+  });
+
+  it("verifies v2a with the public keys and endpoint id the inputs give", async () => {
+    const spec = Verify.parse({
+      scheme: "standard-webhooks",
+      publicKeys: "{input:publicKeys}",
+      endpointId: "{input:endpointId}",
+    });
+    const headers = {
+      "webhook-id": "msg_2KWPBgLlAfxdpx2AI54pPJ85f4W",
+      "webhook-timestamp": "1674087231",
+      "webhook-signature":
+        "v2a,kG9XaxZjAEpKB8KeQQb5G1Xp73YH5Rf5gxoWe7cg1kYMiyspdtZXe9w+dAwKeOurAwxfqmlOG/QR4m9s37DzAg==",
+    };
+    const more = {
+      body: new TextEncoder().encode(
+        '{"type":"contact.created","timestamp":"2022-11-03T20:26:10.344522Z","data":{"id":"1f81eb52-5198-4599-803e-771906343485"}}',
+      ),
+      inputs: {
+        publicKeys: "whpk_other, whpk_uWKK13PfwqyOgrqT0OrWKcS2uVD7e89+oUKnkoPjx7w=",
+        endpointId: "ep_2fVZdC8Kx9TR4ZoCqHWt3NnLgRb",
+      },
+    };
+    expect(await verifyDelivery(spec, context(headers, more, []))).toEqual({
+      ok: true,
+      secret: undefined,
+      timestamp: 1_674_087_231_000,
+    });
+    const keyless = Verify.parse({ scheme: "standard-webhooks" });
+    expect(await verifyDelivery(keyless, context(headers, more, []))).toEqual({ ok: false });
+    const unset = Verify.parse({ scheme: "standard-webhooks", publicKeys: "{input:none}" });
+    expect(await verifyDelivery(unset, context(headers, more, []))).toEqual({ ok: false });
   });
 });

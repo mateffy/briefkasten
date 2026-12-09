@@ -145,6 +145,25 @@ export const ManagementTokenView = z.object({
   expiresAt: z.string().nullable().optional(),
 });
 
+/**
+ * A push subscriber's endpoint as the API shows it: never its secrets, only how many still sign.
+ * `disabled` when it answered 410 Gone (or was disabled), until `subscribers.enableEndpoint`.
+ */
+export const EndpointView = z.object({
+  /** What `v2a` signatures are made for: verify with `publicKey` and this id. */
+  id: z.string(),
+  url: z.string(),
+  status: z.enum(["active", "disabled"]),
+  /** Why it is disabled, and since when; null while active. */
+  disabledReason: z.string().nullable(),
+  disabledAt: z.string().nullable(),
+  /** How many of its `whsec_` secrets sign each delivery now (more than one while rotating). */
+  liveSecrets: z.number().int().nonnegative(),
+  /** The gateway's `whpk_` public key, when it also signs asymmetrically (`v2a`); else null. */
+  publicKey: z.string().nullable(),
+});
+export type EndpointView = z.infer<typeof EndpointView>;
+
 export const SubscriberTokenView = z.object({
   id: z.string(),
   kind: z.literal("subscriber"),
@@ -154,24 +173,39 @@ export const SubscriberTokenView = z.object({
   filters: z.array(z.string()),
   /** How its instances share its events, and whether they send receipts. */
   delivery: DeliveryPolicy,
+  /** Where the gateway POSTs its events (Standard Webhooks); null for one that connects out. */
+  endpoint: EndpointView.nullable(),
   createdAt: z.string(),
   prefix: z.string().optional(),
   lastUsedAt: z.string().nullable().optional(),
 });
+
+export type SubscriberTokenView = z.infer<typeof SubscriberTokenView>;
 
 export const TokenView = z.discriminatedUnion("kind", [ManagementTokenView, SubscriberTokenView]);
 export type TokenView = z.infer<typeof TokenView>;
 
 const Shown = { token: z.string().describe("The token; shown only now, kept only as its hash") };
 
+const EndpointSecret = z
+  .string()
+  .nullable()
+  .describe(
+    "The endpoint's new whsec_ secret, to verify its deliveries with; shown only now. Null when none was made",
+  );
+
 export const TokenWithSecret = z.discriminatedUnion("kind", [
   ManagementTokenView.extend(Shown),
   SubscriberTokenView.extend({
     ...Shown,
-    /** Where the subscriber connects out to. */
-    streamUrl: z.string(),
+    /** Where the subscriber connects out to; null for a push subscriber. */
+    streamUrl: z.string().nullable(),
+    endpointSecret: EndpointSecret,
   }),
 ]);
+
+/** A subscriber after a change, with its endpoint's new secret when one was made. */
+export const SubscriberUpdated = SubscriberTokenView.extend({ endpointSecret: EndpointSecret });
 
 export const VerificationView = z.object({
   ok: z.boolean(),
@@ -437,6 +471,8 @@ const Rate = z.object({
 export const DeliveryStatusView = z.object({
   subscriber: Name,
   delivery: DeliveryPolicy,
+  /** A push subscriber's endpoint: its one instance. */
+  endpoint: EndpointView.nullable(),
   instances: z.array(InstanceView),
   /** Events behind the group cursor (mode `one`); null in mode `all`. */
   backlog: z.number().int().nonnegative().nullable(),

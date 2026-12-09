@@ -57,8 +57,9 @@ describe("posthog builders, embedded", () => {
     hooks.on("ph:**", (event) => {
       events.push(event.event);
     });
-    for (const sample of samples) {
-      const delivery = await sample.delivery({ secret, now: Date.now(), id: "d1" });
+    // Each delivery has an id of its own: Standard Webhooks publishes a webhook-id once.
+    for (const [index, sample] of samples.entries()) {
+      const delivery = await sample.delivery({ secret, now: Date.now(), id: `d${index}` });
       const answer = await hooks.fetch(
         new Request("https://app.example/webhooks/ph", {
           method: "POST",

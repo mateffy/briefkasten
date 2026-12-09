@@ -1,5 +1,4 @@
 import { definePreset, eventTable, presetAdapter } from "briefkasten";
-import { standardWebhooksId, standardWebhooksVerify } from "../schemes";
 
 /**
  * Render (https://render.com/docs/webhooks): Standard Webhooks (`webhook-id`,
@@ -22,10 +21,9 @@ export const render = presetAdapter(
     secret: { origin: "provider", format: "whsec", label: "Signing secret" },
     inputs: {},
     spec: {
-      verify: standardWebhooksVerify("webhook"),
+      verify: { scheme: "standard-webhooks" },
       event: { template: "{json:type}" },
       target: { template: "{json:data.serviceId}" },
-      dedupe: { id: standardWebhooksId("webhook") },
       respond: { accepted: { status: 200 } },
     },
     events: eventTable([

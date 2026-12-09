@@ -135,7 +135,7 @@ describe("typeScriptFiles", () => {
 });
 
 describe("importsOf", () => {
-  it("resolves static, dynamic, re-exporting, .js, folder and parent imports", () => {
+  it("resolves static, dynamic, re-exporting, folder and parent imports", () => {
     write("src/a.ts", "");
     write("src/b.ts", "");
     write("src/c.ts", "");
@@ -146,8 +146,8 @@ describe("importsOf", () => {
       "src/x/y.test.ts",
       [
         'import { a } from "../a";',
-        'import "../b.js";',
-        'export { c } from "../c.ts";',
+        'import "../b";',
+        'export { c } from "../c";',
         'const d = await import("../d");',
         'import { e } from "../dir";',
         'import { f } from "..";',

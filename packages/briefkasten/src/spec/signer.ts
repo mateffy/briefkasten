@@ -1,12 +1,13 @@
 import type { SampleContext, SampleDelivery } from "../adapter";
 import { setPath } from "../send";
+import { secretBytes, symmetricSignature } from "../standard-webhooks";
 import { encode, hmac, keyBytes } from "./codec";
 import { GenericSpec, type GenericSpecInput, type ValueSource, type Verify } from "./schema";
 import { parseTemplate, render, renderBytes, type Lookup, type Node, type Scope } from "./template";
 
 /**
  * The signer of a spec: the inverse of its verifier, for every scheme whose secret is shared
- * (a token, Basic auth, an HMAC). It makes the headers and the body a provider would post for a
+ * (a token, Basic auth, an HMAC, Standard Webhooks' `v1`). It makes the headers and the body a provider would post for a
  * payload, so a test, `briefkasten send` and `source test` send a delivery that goes through the
  * receiver's verification like the provider's own. A scheme the provider signs with its private
  * key (Ed25519, ECDSA, a JWT from a JWKS) has no signer: only the provider can sign.
@@ -152,7 +153,12 @@ export function signerOf(
 ): Signer {
   const spec = GenericSpec.parse(given);
   const { verify } = spec;
-  if (verify.scheme !== "token" && verify.scheme !== "basic" && verify.scheme !== "hmac") {
+  if (
+    verify.scheme !== "token" &&
+    verify.scheme !== "basic" &&
+    verify.scheme !== "hmac" &&
+    verify.scheme !== "standard-webhooks"
+  ) {
     throw new UnsignableError(
       `${verify.scheme} deliveries are signed with the provider's private key: only the provider can sign one`,
     );
@@ -195,6 +201,19 @@ export function signerOf(
     if (!headers.has("content-type")) {
       headers.set("content-type", contentType);
     }
+    if (verify.scheme === "standard-webhooks") {
+      const prefix = verify.headers === "svix" ? "svix" : "webhook";
+      const id = headers.get(`${prefix}-id`) ?? context.id;
+      const seconds = Math.floor(context.now / MS_PER_SECOND);
+      // A secret that is no `whsec_` key signs nothing: the receiver refuses it, as it would.
+      const signature =
+        secretBytes(context.secret) === undefined
+          ? ""
+          : await symmetricSignature(context.secret, id, seconds, body);
+      headers.set(`${prefix}-id`, id);
+      headers.set(`${prefix}-timestamp`, String(seconds));
+      headers.set(`${prefix}-signature`, signature);
+    }
     if (verify.scheme === "hmac") {
       const signature = verify.signature;
       const header = headerOf(signature.from);
@@ -223,11 +242,9 @@ export function signerOf(
         header,
         format.kind === "plain"
           ? `${format.prefix}${value}`
-          : format.kind === "list"
-            ? `${format.versionPrefix}${value}`
-            : [...pairs, [format.signatureKey, value]]
-                .map(([name, each]) => `${name}${format.assign}${each}`)
-                .join(format.separator),
+          : [...pairs, [format.signatureKey, value]]
+              .map(([name, each]) => `${name}${format.assign}${each}`)
+              .join(format.separator),
       );
     }
     return { headers: Object.fromEntries(headers), body };

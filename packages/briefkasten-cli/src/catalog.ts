@@ -1,17 +1,12 @@
-import { DEFAULT_PROJECT, ManagementScope, type SourceView } from "briefkasten";
+import type { SourceView } from "briefkasten";
 import type { Io } from "./deps";
-import type { Field, OpSpec } from "./ops";
-import {
-  DEAD_LETTERS_GROUP,
-  EVENT_GROUP,
-  marks,
-  policyLine,
-  SUBSCRIBER_GROUP,
-} from "./catalog-delivery";
+import type { OpSpec } from "./ops";
+import { DEAD_LETTERS_GROUP, EVENT_GROUP, marks, SUBSCRIBER_GROUP } from "./catalog-delivery";
 import { TENANT_GROUP } from "./catalog-tenants";
+import { TOKEN_GROUP } from "./catalog-tokens";
+import { grace, onlyProject, project, withGrace } from "./catalog-fields";
 import { table } from "./output";
 import { deleted, legalNote, printer, type Group } from "./print";
-import { durationOf } from "./values";
 
 /**
  * The management commands, as specs over the API's operations: `project add`, `source add`,
@@ -27,38 +22,6 @@ function showSource(source: SourceView & { readonly secret: string | null }, io:
     io.out("  The secret is shown only now: paste it into the provider's webhook settings.");
   }
 }
-
-const MS_PER_SECOND = 1000;
-
-/** How long a rotated-out secret keeps verifying: `--grace 1h`, or `0` to drop it now. */
-const grace: Field = {
-  arg: "grace",
-  description: "How long the old secrets keep verifying, e.g. 1h, or 0 (default: 1d)",
-  kind: "string",
-};
-
-/** `--grace` as the API's `graceSeconds`. */
-function withGrace(input: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  const { grace: given, ...rest } = input;
-  if (typeof given !== "string") {
-    return rest;
-  }
-  const seconds = given === "0" ? 0 : Math.round(durationOf(given, "grace") / MS_PER_SECOND);
-  return { ...rest, graceSeconds: seconds };
-}
-
-/** The project a command acts on; the API takes the tenant's default project when none is given. */
-const project: Field = {
-  arg: "project",
-  description: `The project (default: ${DEFAULT_PROJECT}, which every tenant has)`,
-  kind: "string",
-};
-/** Only this project's: every project's when none is given. */
-const onlyProject: Field = {
-  arg: "project",
-  description: "Only this project (default: every project)",
-  kind: "string",
-};
 
 export const GROUPS = {
   project: {
@@ -219,95 +182,7 @@ export const GROUPS = {
       },
     ],
   },
-  token: {
-    description: "Tokens: subscribers and managers",
-    specs: [
-      {
-        name: "create",
-        op: "tokens.create",
-        description: "Create a token; prints it once",
-        fields: [
-          { arg: "name", description: "The token's name", kind: "string" },
-          {
-            arg: "kind",
-            description:
-              "subscriber (default: a client that connects out) or management (the CLI, CI)",
-            kind: "string",
-          },
-          onlyProject,
-          {
-            arg: "filter",
-            field: "filters",
-            description: "A subscriber's pattern (repeatable): source:event or the full address",
-            kind: "list",
-          },
-          {
-            arg: "scope",
-            field: "scopes",
-            description: `A management token's scope (repeatable): ${ManagementScope.options.join(", ")}; default read`,
-            kind: "list",
-          },
-        ],
-        prepare: (input): Record<string, unknown> => ({ kind: "subscriber", ...input }),
-        print: printer("tokens.create", (output, io) => {
-          if (output.kind === "subscriber") {
-            io.out(
-              `subscriber token ${output.name}${output.project === null ? "" : ` (project ${output.project})`}`,
-            );
-            io.out(`  ${output.token}`);
-            io.out(`  connects out to ${output.streamUrl}`);
-          } else {
-            io.out(`management token ${output.name} (${output.scopes.join(", ")})`);
-            io.out(`  ${output.token}`);
-          }
-          io.out("  The token is shown only now: store it where its client reads it.");
-        }),
-      },
-      {
-        name: "ls",
-        op: "tokens.list",
-        description: "List the tokens",
-        print: printer("tokens.list", (output, io) => {
-          for (const line of table(
-            output.tokens.map((each) =>
-              each.kind === "subscriber"
-                ? [
-                    each.id,
-                    each.name,
-                    each.kind,
-                    each.project ?? "*",
-                    each.filters.join(",") || "-",
-                    policyLine(each.delivery),
-                  ]
-                : [each.id, each.name, each.kind, "*", each.scopes.join(","), "-"],
-            ),
-          )) {
-            io.out(line);
-          }
-        }),
-      },
-      {
-        name: "update",
-        op: "tokens.update",
-        description: `Change a subscriber's delivery policy: --params '{"delivery":{"mode":"one","strategy":{"kind":"round-robin"},"prefetch":10,"receipts":{"timeoutSeconds":30,"attempts":5,"backoff":{"kind":"exponential","initialSeconds":5,"maxSeconds":600},"errors":true}}}'`,
-        fields: [
-          { arg: "id", description: "The subscriber's id (`token ls`)", kind: "positional" },
-        ],
-        print: printer("tokens.update", (output, io) => {
-          io.out(
-            `${output.name}: ${output.kind === "subscriber" ? policyLine(output.delivery) : "-"}`,
-          );
-        }),
-      },
-      {
-        name: "rm",
-        op: "tokens.delete",
-        description: "Revoke a token",
-        fields: [{ arg: "id", description: "The token's id (`token ls`)", kind: "positional" }],
-        print: deleted("token"),
-      },
-    ],
-  },
+  token: TOKEN_GROUP,
   event: EVENT_GROUP,
   subscriber: SUBSCRIBER_GROUP,
   "dead-letters": DEAD_LETTERS_GROUP,

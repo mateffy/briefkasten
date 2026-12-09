@@ -1,5 +1,4 @@
 import { definePreset, eventTable, presetAdapter } from "briefkasten";
-import { standardWebhooksId, standardWebhooksVerify } from "../schemes";
 
 /**
  * Clerk (https://clerk.com/docs/webhooks/overview): sent by Svix, so signed as Standard Webhooks
@@ -23,10 +22,9 @@ export const clerk = presetAdapter(
     secret: { origin: "provider", format: "whsec", label: "Signing Secret" },
     inputs: {},
     spec: {
-      verify: standardWebhooksVerify("svix"),
+      verify: { scheme: "standard-webhooks", headers: "svix" },
       event: { template: "{json:type}" },
       target: { template: "{json:data.id}" },
-      dedupe: { id: standardWebhooksId("svix") },
       respond: { accepted: { status: 200 } },
     },
     events: eventTable([

@@ -15,6 +15,19 @@ Private: it is not published. It holds:
   real gateway (`createGateway` over memory stores, served by `serveNode`).
 - the TypeScript runner (`src/harness.ts`) and the reference test (`src/reference.test.ts`).
 
+- `vectors/standard-webhooks.json`: the [Standard Webhooks](https://www.standardwebhooks.com)
+  test vectors (the spec's examples, its reference libraries' cases at a fixed time, and the
+  endpoint verification extension's examples). The core (`briefkasten/spec`), the Go, Python and
+  Rust SDKs' `verify`, and the runtimes (the Node gateway here, `src/standard-webhooks.test.ts`;
+  the Cloudflare tenant object in `@briefkasten/cloudflare`) are each checked against every case;
+  `@briefkasten/testing/standard-webhooks` turns them into deliveries for a runtime.
+- the push delivery scenario (`@briefkasten/testing/push-delivery`): a runtime with a push
+  subscriber POSTs to a fake endpoint, and the scenario checks each request's headers, its `v1`
+  signatures with every live secret and `v2a` with the gateway's key, the `{ type, timestamp,
+data }` payload, a retry with the same `webhook-id`, and `410 Gone` disabling the endpoint
+  until it is enabled. The Node gateway (`src/push-delivery.test.ts`) and the Cloudflare tenant
+  object (`@briefkasten/cloudflare`) each pass it.
+
 ## Running it
 
 ```sh
@@ -22,8 +35,13 @@ pnpm --filter "@briefkasten/conformance..." run build   # the gateway: dist/gate
 pnpm --filter @briefkasten/conformance run test         # unit tests and the reference, in process
 pnpm --filter @briefkasten/conformance run reference    # the reference against dist/gateway.mjs
 scripts/sdk-check.sh ts                                 # the same, building the gateway when stale
-pnpm --filter @briefkasten/conformance run gen          # scenario.schema.json, after a schema change
+pnpm --filter @briefkasten/conformance run generate     # scenario.schema.json from dist, after a schema change
 ```
+
+The gateway bundles its workspace dependencies from their `dist`, so build them first (the first
+line, then this package); `pnpm gen` builds each generator and runs its `generate` (the gate's
+`gen` uses the dist it built), and `pnpm gen:check` fails on a stale
+`scenario.schema.json`.
 
 `BRIEFKASTEN_CONFORMANCE_TRACE=1` makes the gateway write each session's transcript to stderr as
 it happens.

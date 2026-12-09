@@ -11,6 +11,7 @@ import {
   mailerOf,
   openInstance,
   openLocal,
+  resolveHost,
   serveInstance,
   upgradeHandler,
 } from "./instance";
@@ -67,6 +68,14 @@ function rawUpgrade(port: number, headers: string): Promise<string> {
 function log(): void {
   return undefined;
 }
+
+describe("resolveHost", () => {
+  it("names the addresses a host resolves to", async () => {
+    expect(await resolveHost("localhost")).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^(127\.0\.0\.1|::1)$/)]),
+    );
+  });
+});
 
 describe("mailerOf", () => {
   it("is the mail adapter the settings name, and none on Node for Cloudflare's", () => {

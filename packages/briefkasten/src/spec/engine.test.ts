@@ -523,3 +523,86 @@ describe("events", () => {
     expect((await run(given, post("{}"))).status).toBe(202);
   });
 });
+
+describe("standard webhooks", () => {
+  const WHSEC = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
+  const STANDARD: GenericSpecInput = {
+    verify: {
+      scheme: "standard-webhooks",
+      headers: "either",
+      publicKeys: "{input:publicKey}",
+      endpointId: "{input:endpointId}",
+    },
+    event: { template: "{json:type}" },
+  };
+  const at = Date.parse("2021-02-25T15:02:10.000Z");
+  const svix = {
+    "svix-id": "msg_p5jXN8AQM9LWM0D4loKWxJek",
+    "svix-timestamp": "1614265330",
+    "svix-signature": "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+  };
+  const standard = (more: Partial<EngineOptions> = {}): SpecInstance =>
+    engine(STANDARD, { secrets: [WHSEC], inputs: {}, now: () => at, ...more });
+
+  it("publishes a verified delivery once per webhook-id, within the tolerance", async () => {
+    expect(await run(standard(), post('{"test": 2432232314}', svix))).toMatchObject({
+      status: 202,
+      events: [
+        {
+          event: "hook",
+          dedupe: { id: "msg_p5jXN8AQM9LWM0D4loKWxJek", ttlSeconds: 86_400 },
+        },
+      ],
+    });
+    const late = standard({ now: () => at + 301_000 });
+    expect(await run(late, post('{"test": 2432232314}', svix))).toMatchObject({
+      status: 401,
+      text: '{"error":"stale delivery"}',
+    });
+    expect(await run(standard(), post('{"test": 1}', svix))).toMatchObject({
+      status: 401,
+      text: '{"error":"invalid signature"}',
+    });
+  });
+
+  it("answers an endpoint verification challenge with the newest secret, or the provider's key", async () => {
+    const challenge = { "webhook-challenge": "0njH7N3kV5eXPB+/eh+eoA2Ahvz2JgNp0iC/BLOl6yM=" };
+    const bySecret = await standard().handleWebhook(post("{}", challenge), { rest: "" });
+    expect(bySecret.response.status).toBe(204);
+    expect(bySecret.events).toEqual([]);
+    expect(bySecret.response.headers.get("webhook-challenge-response")).toBe(
+      "v1,2WoO4Z1kjgoudcvk4PX/8LDD6FNJDEUHMtYqZpNx/FA=",
+    );
+    const byKey = await standard({
+      inputs: {
+        publicKey: "whpk_uWKK13PfwqyOgrqT0OrWKcS2uVD7e89+oUKnkoPjx7w=",
+        endpointId: "ep_2fVZdC8Kx9TR4ZoCqHWt3NnLgRb",
+      },
+    }).handleWebhook(post("{}", challenge), { rest: "" });
+    expect(byKey.response.headers.get("webhook-challenge-response")).toBe(
+      "v2a,t0RDFhzk7OtVzgvMsjuXnodSWuby2BVX+zPqw2/ksUk=",
+    );
+    for (const inputs of [
+      { publicKey: "whpk_bad", endpointId: "ep_1" },
+      { publicKey: "whpk_uWKK13PfwqyOgrqT0OrWKcS2uVD7e89+oUKnkoPjx7w=", endpointId: "ep.1" },
+      { publicKey: "whpk_uWKK13PfwqyOgrqT0OrWKcS2uVD7e89+oUKnkoPjx7w=" },
+    ]) {
+      const fallback = await standard({ inputs }).handleWebhook(post("{}", challenge), {
+        rest: "",
+      });
+      expect(fallback.response.headers.get("webhook-challenge-response")).toMatch(/^v1,/);
+    }
+    for (const secrets of [[], ["not-a-whsec"]]) {
+      expect(await run(standard({ secrets }), post("{}", challenge))).toMatchObject({
+        status: 401,
+        text: '{"error":"no key to answer the challenge with"}',
+      });
+    }
+  });
+
+  it("leaves a challenge header alone for another scheme", async () => {
+    expect(await run(engine({}), post("{}", { "webhook-challenge": "c" }))).toMatchObject({
+      status: 202,
+    });
+  });
+});

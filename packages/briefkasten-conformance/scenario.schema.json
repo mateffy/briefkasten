@@ -1209,25 +1209,55 @@
                               "maximum": 50
                             },
                             "backoff": {
-                              "type": "object",
-                              "properties": {
-                                "kind": {
-                                  "type": "string",
-                                  "enum": ["fixed", "exponential"]
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": ["fixed", "exponential"]
+                                    },
+                                    "initialSeconds": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 3600
+                                    },
+                                    "maxSeconds": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 86400
+                                    }
+                                  },
+                                  "required": ["kind", "initialSeconds", "maxSeconds"],
+                                  "additionalProperties": false
                                 },
-                                "initialSeconds": {
-                                  "type": "integer",
-                                  "minimum": 0,
-                                  "maximum": 3600
-                                },
-                                "maxSeconds": {
-                                  "type": "integer",
-                                  "minimum": 1,
-                                  "maximum": 86400
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "schedule"
+                                    },
+                                    "seconds": {
+                                      "minItems": 1,
+                                      "maxItems": 50,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 86400
+                                      }
+                                    },
+                                    "jitter": {
+                                      "type": "number",
+                                      "minimum": 0,
+                                      "maximum": 1
+                                    }
+                                  },
+                                  "required": ["kind", "seconds", "jitter"],
+                                  "additionalProperties": false
                                 }
-                              },
-                              "required": ["kind", "initialSeconds", "maxSeconds"],
-                              "additionalProperties": false
+                              ]
                             },
                             "errors": {
                               "type": "boolean"
@@ -1333,25 +1363,55 @@
                               "maximum": 50
                             },
                             "backoff": {
-                              "type": "object",
-                              "properties": {
-                                "kind": {
-                                  "type": "string",
-                                  "enum": ["fixed", "exponential"]
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": ["fixed", "exponential"]
+                                    },
+                                    "initialSeconds": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 3600
+                                    },
+                                    "maxSeconds": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 86400
+                                    }
+                                  },
+                                  "required": ["kind", "initialSeconds", "maxSeconds"],
+                                  "additionalProperties": false
                                 },
-                                "initialSeconds": {
-                                  "type": "integer",
-                                  "minimum": 0,
-                                  "maximum": 3600
-                                },
-                                "maxSeconds": {
-                                  "type": "integer",
-                                  "minimum": 1,
-                                  "maximum": 86400
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "kind": {
+                                      "type": "string",
+                                      "const": "schedule"
+                                    },
+                                    "seconds": {
+                                      "minItems": 1,
+                                      "maxItems": 50,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 86400
+                                      }
+                                    },
+                                    "jitter": {
+                                      "type": "number",
+                                      "minimum": 0,
+                                      "maximum": 1
+                                    }
+                                  },
+                                  "required": ["kind", "seconds", "jitter"],
+                                  "additionalProperties": false
                                 }
-                              },
-                              "required": ["kind", "initialSeconds", "maxSeconds"],
-                              "additionalProperties": false
+                              ]
                             },
                             "errors": {
                               "type": "boolean"

@@ -1,5 +1,6 @@
 import { ConfigError } from "./errors";
 import { toBase64Url, toHex } from "./crypto";
+import { newWebhookSecret } from "./standard-webhooks";
 
 /**
  * A source's secrets: a list, newest first. A delivery passes when any live one verifies it, so a
@@ -72,6 +73,9 @@ export type SecretFormat = "token" | "whsec" | "base64" | "hex";
 
 /** A new secret in the given format. */
 export function newSecret(random: (size: number) => Uint8Array, format: SecretFormat): string {
+  if (format === "whsec") {
+    return newWebhookSecret(random);
+  }
   const bytes = random(SECRET_BYTES);
   if (format === "hex") {
     return toHex(bytes);
@@ -83,7 +87,7 @@ export function newSecret(random: (size: number) => Uint8Array, format: SecretFo
   for (const byte of bytes) {
     binary += String.fromCharCode(byte);
   }
-  return format === "whsec" ? `whsec_${btoa(binary)}` : btoa(binary);
+  return btoa(binary);
 }
 
 /** A secret as a TypeScript config gives it: the value (from `env(...)`), or one being rotated out. */

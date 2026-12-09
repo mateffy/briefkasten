@@ -90,6 +90,13 @@ export interface GatewayDeps {
   readonly log?: (message: string) => void;
   readonly capture?: (source: string, body: Uint8Array, headers: Headers) => Promise<void>;
   readonly version?: string;
+  /** How the gateway POSTs to push endpoints (default: the runtime's `fetch`). */
+  readonly outbound?: (request: Request) => Promise<Response>;
+  /**
+   * The addresses a host resolves to, where the runtime can tell (Node's DNS): in `multi` mode a
+   * push endpoint whose name resolves into a private network is refused.
+   */
+  readonly resolveHost?: (host: string) => Promise<readonly string[]>;
 }
 
 export interface HookInfo {
@@ -122,7 +129,11 @@ export interface Gateway {
   start(): Promise<void>;
   /** Loads the config again. */
   reload(): Promise<void>;
-  /** The dispatcher's timers: leases that ran out, retries due, graces over. */
+  /**
+   * The dispatcher's timers: leases that ran out, retries due, graces over. Answers once the
+   * pushes it started are answered, so a runtime that wakes for it (a Durable Object's alarm)
+   * stays up for them.
+   */
   tick(): Promise<void>;
   /** Drops what is past the retention (events, and dead letters counted from when they died); answers how many events. */
   prune(): Promise<number>;
@@ -147,6 +158,14 @@ export async function createGateway(deps: GatewayDeps): Promise<Gateway> {
     log,
     tenant: (name) => state.tenants.get(name),
     ...(deps.wake === undefined ? {} : { wake: deps.wake }),
+    push: {
+      fetch: deps.outbound ?? ((request): Promise<Response> => fetch(request)),
+      runtime,
+      mode: () => state.settings.mode,
+      signing: () => state.settings.endpoints,
+      ...(deps.resolveHost === undefined ? {} : { resolve: deps.resolveHost }),
+      userAgent: `briefkasten/${deps.version ?? "dev"} (+https://briefkasten.dev)`,
+    },
   });
   const { driver } = delivery;
   const openStream = streamOpener({
@@ -159,6 +178,7 @@ export async function createGateway(deps: GatewayDeps): Promise<Gateway> {
     delivery,
   });
   await driver.restore();
+  await delivery.endpoints.sync(state.tenants.values());
   const instances = new Instances(deps.adapters, runtime.now);
   const budget = new Budget(deps.store, runtime.now);
   const ingest = new Ingest({
@@ -220,6 +240,7 @@ export async function createGateway(deps: GatewayDeps): Promise<Gateway> {
       }
       await driver.reconcile(was, is);
     }
+    await delivery.endpoints.sync(after.tenants.values());
   }
 
   async function reload(): Promise<void> {
@@ -238,6 +259,8 @@ export async function createGateway(deps: GatewayDeps): Promise<Gateway> {
     delivery: deps.delivery,
     fanout,
     driver,
+    endpoints: delivery.endpoints,
+    push: delivery.push,
     ingest,
     login,
     budget,
@@ -407,12 +430,15 @@ export async function createGateway(deps: GatewayDeps): Promise<Gateway> {
       }, PRUNE_MS);
     },
     reload,
-    tick: () => driver.tick(),
+    tick: async () => {
+      await driver.tick();
+      await delivery.endpoints.idle();
+    },
     prune,
-    close: () => {
+    close: async () => {
       clearInterval(pruning);
       delivery.close();
-      return Promise.resolve();
+      await delivery.endpoints.idle();
     },
   };
 }

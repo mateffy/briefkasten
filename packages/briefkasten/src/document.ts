@@ -11,8 +11,6 @@ import {
   NO_LIMITS,
   Name,
   Route,
-  Scope,
-  Sha256,
   type ProjectShape,
   type SourceShape,
   type Tenant,
@@ -20,10 +18,21 @@ import {
   type Token,
   withDefaultProject,
 } from "./model";
-import { DeliveryDocument } from "./delivery-document";
 import { MODES, hookPath, type HookPath } from "./modes";
-import { sha256Hex } from "./crypto";
-import type { StoredSecret } from "./secrets";
+import {
+  SecretEntry,
+  SecretValue,
+  resolvedSecrets,
+  secretEntryOf,
+  storedSecretOf,
+  type SecretResolver,
+} from "./secret-document";
+import {
+  TokenDocument,
+  endpointSettingsOf,
+  tokensOf,
+  type EndpointSettings,
+} from "./token-document";
 
 /**
  * The config document: what a `briefkasten.config.json` holds, and what a
@@ -31,14 +40,6 @@ import type { StoredSecret } from "./secrets";
  * value or a reference to where it is kept, so the file can be read, diffed and written back by
  * the management API without ever holding a secret it was not given.
  */
-
-/** A secret: the value, an environment variable, or a key in the secret store. */
-export const SecretValue = z.union([
-  z.string().min(1),
-  z.strictObject({ $env: z.string().min(1) }),
-  z.strictObject({ $secret: z.string().min(1) }),
-]);
-export type SecretValue = z.infer<typeof SecretValue>;
 
 const Port = z.number().int().min(0).max(65_535);
 export const DEFAULT_PORT = 3000;
@@ -92,13 +93,6 @@ export const ControlPlaneDocument = z.object({
 
 export const LimitsDocument = Limits.partial();
 
-/** One of a source's secrets in a file: the value, or one being rotated out, with its expiry. */
-export const SecretEntry = z.union([
-  SecretValue,
-  z.strictObject({ value: SecretValue, expiresAt: z.iso.datetime({ offset: true }) }),
-]);
-export type SecretEntry = z.infer<typeof SecretEntry>;
-
 export const SourceDocument = z.object({
   adapter: z.string().min(1),
   options: z.record(z.string(), z.unknown()).default({}),
@@ -111,21 +105,6 @@ export const ProjectDocument = z.object({
   sources: z.record(Name, SourceDocument).default({}),
   routes: z.array(Route).default([]),
 });
-
-/** A token in a file: its hash, or the token itself (from the environment) to hash on load. */
-const TokenFields = z.object({
-  scope: Scope,
-  project: Name.nullable().default(null),
-  filters: z.array(z.string().min(1)).default([]),
-  createdAt: z.string().optional(),
-  /** A subscriber's delivery policy (default: every connection gets every event). */
-  delivery: DeliveryDocument.optional(),
-});
-export const TokenDocument = z.union([
-  TokenFields.extend({ tokenSha256: Sha256 }).strict(),
-  TokenFields.extend({ token: SecretValue }).strict(),
-]);
-export type TokenDocument = z.infer<typeof TokenDocument>;
 
 export const ConfigDocument = z
   .object({
@@ -140,6 +119,11 @@ export const ConfigDocument = z
     mail: MailDocument.optional(),
     auth: z.object({ email: z.boolean().optional(), device: z.boolean().optional() }).optional(),
     controlPlane: ControlPlaneDocument.optional(),
+    /**
+     * Push endpoints: a `whsk_` secret key makes every push also signed asymmetrically (`v2a`),
+     * verified with its public key, which `whoami` and the subscribers' views show.
+     */
+    endpoints: z.object({ signingKey: SecretValue }).optional(),
     /** Who may sign in by email code (`single` and `personal`). */
     owners: z.array(z.email()).optional(),
     /** `single` mode: the one project's sources and routes. */
@@ -185,20 +169,6 @@ export function parseDocument(input: unknown, where: string): ConfigDocument {
   return parsed.data;
 }
 
-/** A secret of a file as a source keeps it. */
-function storedOf(entry: SecretEntry): StoredSecret<SecretValue> {
-  return typeof entry === "object" && "value" in entry
-    ? { value: entry.value, expiresAt: entry.expiresAt }
-    : { value: entry, expiresAt: null };
-}
-
-/** A source's secret as a file writes it: the value alone, unless it is being rotated out. */
-function entryOf(secret: StoredSecret<SecretValue>): SecretEntry {
-  return secret.expiresAt === null
-    ? secret.value
-    : { value: secret.value, expiresAt: secret.expiresAt };
-}
-
 function projectShapeOf(project: {
   readonly sources: Readonly<Record<string, SourceDocument>>;
   readonly routes: readonly Route[];
@@ -207,7 +177,11 @@ function projectShapeOf(project: {
     sources: Object.fromEntries(
       Object.entries(project.sources).map(([name, source]) => [
         name,
-        { adapter: source.adapter, options: source.options, secrets: source.secrets.map(storedOf) },
+        {
+          adapter: source.adapter,
+          options: source.options,
+          secrets: source.secrets.map(storedSecretOf),
+        },
       ]),
     ),
     routes: project.routes,
@@ -270,14 +244,11 @@ function sourcesDocument(project: ProjectShape<SecretValue>): Record<string, Sou
       {
         adapter: source.adapter,
         options: { ...source.options },
-        secrets: source.secrets.map(entryOf),
+        secrets: source.secrets.map(secretEntryOf),
       },
     ]),
   );
 }
-
-/** Reads a secret wherever it is kept. */
-export type SecretResolver = (value: SecretValue, where: string) => Promise<string>;
 
 export interface Settings {
   readonly mode: Mode;
@@ -291,6 +262,8 @@ export interface Settings {
   readonly controlPlane?: ControlPlaneSettings;
   /** `multi` mode: the instance-wide admin tokens. */
   readonly admins: Readonly<Record<string, Token>>;
+  /** What pushes to endpoints are signed with besides their secrets. */
+  readonly endpoints: EndpointSettings;
 }
 
 export type MailSettings =
@@ -346,46 +319,6 @@ export function configSubscriber(
   return plain.length === 1 ? plain[0] : undefined;
 }
 
-/** A token's delivery policy: a subscriber's, its default when it names none; nobody else's. */
-function deliveryOf(token: TokenDocument, where: string): DeliveryPolicy | null {
-  if (token.scope !== "subscribe") {
-    if (token.delivery !== undefined) {
-      throw new ConfigError(`${where}: only a subscribe token has a delivery policy`);
-    }
-    return null;
-  }
-  return token.delivery ?? DEFAULT_DELIVERY;
-}
-
-/** A token's hash: the one given, or the token's own. */
-async function hashOf(
-  token: TokenDocument,
-  where: string,
-  resolve: SecretResolver,
-): Promise<Token> {
-  const tokenSha256 =
-    "token" in token ? await sha256Hex(await resolve(token.token, where)) : token.tokenSha256;
-  return {
-    scope: token.scope,
-    project: token.project,
-    filters: token.filters,
-    tokenSha256,
-    createdAt: token.createdAt ?? "",
-    delivery: deliveryOf(token, where),
-  };
-}
-
-async function tokensOf(
-  tokens: Readonly<Record<string, TokenDocument>>,
-  resolve: SecretResolver,
-): Promise<Record<string, Token>> {
-  const result: Record<string, Token> = {};
-  for (const [name, token] of Object.entries(tokens)) {
-    result[name] = await hashOf(token, `tokens.${name}.token`, resolve);
-  }
-  return result;
-}
-
 /** The given limits over the default: none, and the default retention. */
 function limitsOf(given: z.output<typeof LimitsDocument>): Limits {
   return {
@@ -431,6 +364,7 @@ export async function settingsOf(
     },
     ...(controlPlane === undefined ? {} : { controlPlane }),
     admins: MODES[document.mode].tenants ? await tokensOf(document.tokens ?? {}, resolve) : {},
+    endpoints: await endpointSettingsOf(document.endpoints?.signingKey, resolve),
   };
 }
 
@@ -445,13 +379,7 @@ export async function fileTenantOf(
   for (const [project, value] of Object.entries(shape.projects)) {
     const sources: Record<string, SourceShape<string>> = {};
     for (const [source, each] of Object.entries(value.sources)) {
-      const secrets: StoredSecret<string>[] = [];
-      for (const [index, secret] of each.secrets.entries()) {
-        secrets.push({
-          value: await resolve(secret.value, `${project}/${source}.secrets[${index}]`),
-          expiresAt: secret.expiresAt,
-        });
-      }
+      const secrets = await resolvedSecrets(each.secrets, `${project}/${source}`, resolve);
       sources[source] = { adapter: each.adapter, options: { ...each.options }, secrets };
     }
     projects[project] = { sources, routes: value.routes };

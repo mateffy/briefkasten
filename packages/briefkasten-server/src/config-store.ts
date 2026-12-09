@@ -10,6 +10,7 @@ import {
   tenantOfDesired,
   verifyEnvelope,
   type ConfigSource,
+  type Keep,
   type KeyValueStore,
   type Settings,
   type Tenant,
@@ -28,6 +29,19 @@ import { TENANT_PREFIX, migrateTenants } from "./migrations";
  */
 
 const PREFIX = TENANT_PREFIX;
+
+/** How a stored tenant keeps what a mutation brings: secrets as values, tokens as hashes. */
+export const TENANT_KEEP: Keep<string, Token> = {
+  secret: (value) => value,
+  token: (token) => ({ ...token, endpoint: null }),
+  delivery: (token, delivery) => ({ ...token, delivery }),
+  endpointSecret: (value) => value,
+  endpointOf: (token) => token.endpoint,
+  withEndpoint: (token, endpoint) => ({
+    ...token,
+    endpoint: endpoint === null ? null : { ...endpoint, secrets: [...endpoint.secrets] },
+  }),
+};
 
 const StoredTenant = z.object({
   name: z.string(),
@@ -115,11 +129,7 @@ export function storeConfigSource(options: {
     async apply(name, mutation) {
       const kv = await store();
       const tenant = await storedTenant(kv, name);
-      const shape = applyMutation(tenant, mutation, {
-        secret: (value) => value,
-        token: (token) => token,
-        delivery: (token, delivery) => ({ ...token, delivery }),
-      });
+      const shape = applyMutation(tenant, mutation, TENANT_KEEP);
       await keep(kv, { ...tenant, ...shape, version: tenant.version + 1 });
     },
     tenants,

@@ -28,6 +28,7 @@ describe("delivery policies", () => {
       filters: [],
       tokenSha256: "a".repeat(64),
       createdAt: "",
+      endpoint: null,
       delivery: one,
     };
     const manage: Tenant["tokens"][string] = { ...sub, scope: "manage", delivery: null };

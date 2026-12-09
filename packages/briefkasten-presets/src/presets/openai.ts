@@ -1,5 +1,4 @@
 import { definePreset, eventTable, presetAdapter } from "briefkasten";
-import { standardWebhooksId, standardWebhooksVerify } from "../schemes";
 
 /**
  * OpenAI (https://developers.openai.com/api/docs/guides/webhooks): Standard Webhooks
@@ -23,10 +22,9 @@ export const openai = presetAdapter(
     secret: { origin: "provider", format: "whsec", label: "Signing secret" },
     inputs: {},
     spec: {
-      verify: standardWebhooksVerify("webhook"),
+      verify: { scheme: "standard-webhooks" },
       event: { template: "{json:type}" },
       target: { template: "{json:data.id}" },
-      dedupe: { id: standardWebhooksId("webhook") },
       respond: { accepted: { status: 200 } },
     },
     events: eventTable([

@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/adapter-linear",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Linear adapter for briefkasten: Agent Session webhooks (HMAC-verified) as typed events",
   "keywords": [
     "adapter",
@@ -43,7 +43,7 @@
   },
   "scripts": {
     "build": "tsdown",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsgo --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
   },

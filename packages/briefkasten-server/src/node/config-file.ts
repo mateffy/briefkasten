@@ -2,6 +2,9 @@ import {
   BriefkastenError,
   ConfigError,
   applyMutation,
+  secretEntryOf,
+  endpointIdOf,
+  storedSecretOf,
   fileTenantOf,
   loadConfigFile,
   messageOf,
@@ -183,6 +186,14 @@ export function secretResolver(
   };
 }
 
+/**
+ * Where one of a push endpoint's secrets is kept in the secret store: by its subscriber and when
+ * it was made (`@` keeps it apart from every project's keys).
+ */
+export function endpointSecretKey(subscriber: string, at: number): string {
+  return `@endpoint/${subscriber}@${at}`;
+}
+
 /** Where one of a source's secrets is kept in the secret store: by when it was made. */
 export function secretKey(project: string, source: string, at: number): string {
   return `${project}/${source}@${at}`;
@@ -191,28 +202,60 @@ export function secretKey(project: string, source: string, at: number): string {
 /** The secret-store keys a shape's secrets are kept under. */
 function storedKeys(shape: TenantShape<SecretValue, TokenDocument>): Set<string> {
   const keys = new Set<string>();
-  for (const project of Object.values(shape.projects)) {
-    for (const source of Object.values(project.sources)) {
-      for (const secret of source.secrets) {
-        if (typeof secret.value === "object" && "$secret" in secret.value) {
-          keys.add(secret.value.$secret);
-        }
-      }
+  const values = [
+    ...Object.values(shape.projects).flatMap((project) =>
+      Object.values(project.sources).flatMap((source) =>
+        source.secrets.map((secret) => secret.value),
+      ),
+    ),
+    ...Object.values(shape.tokens).flatMap(
+      (token) => token.endpoint?.secrets.map((entry) => storedSecretOf(entry).value) ?? [],
+    ),
+  ];
+  for (const value of values) {
+    if (typeof value === "object" && "$secret" in value) {
+      keys.add(value.$secret);
     }
   }
   return keys;
 }
 
-/** The secret a mutation brings, and when it was made. */
+/** The secret a mutation brings, and the secret-store key it is kept under. */
 function broughtSecret(
   mutation: Mutation,
-): { readonly value: string; readonly at: number } | undefined {
-  if (mutation.kind === "source.create") {
-    return { value: mutation.secret, at: mutation.at };
+): { readonly value: string; readonly key: string } | undefined {
+  switch (mutation.kind) {
+    case "source.create":
+      return {
+        value: mutation.secret,
+        key: secretKey(mutation.project, mutation.source, mutation.at),
+      };
+    case "source.update":
+      return mutation.rotate === undefined
+        ? undefined
+        : {
+            value: mutation.rotate.secret,
+            key: secretKey(mutation.project, mutation.source, mutation.rotate.at),
+          };
+    case "token.create":
+      return mutation.endpoint === undefined
+        ? undefined
+        : {
+            value: mutation.endpoint.secret,
+            key: endpointSecretKey(mutation.name, mutation.endpoint.at),
+          };
+    case "token.update": {
+      const change = mutation.endpoint;
+      if (change?.kind === "set") {
+        return { value: change.secret, key: endpointSecretKey(mutation.name, change.at) };
+      }
+      return change?.kind === "change" && change.rotate !== undefined
+        ? { value: change.rotate.secret, key: endpointSecretKey(mutation.name, change.rotate.at) }
+        : undefined;
+    }
+    default:
+      return undefined;
   }
-  return mutation.kind === "source.update" && mutation.rotate !== undefined
-    ? { value: mutation.rotate.secret, at: mutation.rotate.at }
-    : undefined;
 }
 
 export interface DocumentSourceOptions {
@@ -247,11 +290,8 @@ export function documentConfigSource(options: DocumentSourceOptions): DocumentCo
     }
     const { document } = await store.read();
     const brought = broughtSecret(mutation);
-    if (
-      brought !== undefined &&
-      (mutation.kind === "source.create" || mutation.kind === "source.update")
-    ) {
-      await secrets.put(secretKey(mutation.project, mutation.source, brought.at), brought.value);
+    if (brought !== undefined) {
+      await secrets.put(brought.key, brought.value);
     }
     const before = shapeOf(document);
     const shape = applyMutation(before, mutation, {
@@ -263,6 +303,30 @@ export function documentConfigSource(options: DocumentSourceOptions): DocumentCo
         ...(delivery === null ? {} : { delivery }),
       }),
       delivery: (token, delivery): TokenDocument => ({ ...token, delivery }),
+      endpointSecret: (_value, subscriber, at): SecretValue => ({
+        $secret: endpointSecretKey(subscriber, at),
+      }),
+      endpointOf: (token, subscriber) =>
+        token.endpoint === undefined
+          ? null
+          : {
+              id: endpointIdOf(subscriber, token.endpoint),
+              url: token.endpoint.url,
+              secrets: token.endpoint.secrets.map(storedSecretOf),
+            },
+      withEndpoint: (token, endpoint): TokenDocument => {
+        const { endpoint: _endpoint, ...rest } = token;
+        return endpoint === null
+          ? rest
+          : {
+              ...rest,
+              endpoint: {
+                id: endpoint.id,
+                url: endpoint.url,
+                secrets: endpoint.secrets.map(secretEntryOf),
+              },
+            };
+      },
     });
     await store.write(withShape(document, shape));
     // A secret no source keeps any more (its source deleted, or rotated out for good) goes.

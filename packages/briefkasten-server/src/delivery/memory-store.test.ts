@@ -1,4 +1,7 @@
-import { describeDeliveryStore } from "../test/delivery-store-contract";
+import { describe } from "vitest";
+import { deliveryStoreContract } from "../test/delivery-store-contract";
 import { memoryDeliveryStore } from "./memory-store";
 
-describeDeliveryStore("memory", memoryDeliveryStore);
+describe("the memory delivery store", () => {
+  deliveryStoreContract(memoryDeliveryStore);
+});

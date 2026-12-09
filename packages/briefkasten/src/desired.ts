@@ -3,6 +3,7 @@ import { canonicalJson, verifyEd25519 } from "./crypto";
 import { BriefkastenError } from "./errors";
 import {
   DeliveryPolicy,
+  Endpoint,
   Limits,
   Name,
   Route,
@@ -10,6 +11,7 @@ import {
   TenantId,
   TenantStatus,
   deliveryRefusal,
+  endpointPolicyRefusal,
   withDefaultProject,
   type ProjectShape,
   type Tenant,
@@ -23,10 +25,11 @@ import {
  */
 export const DesiredConfig = z.object({
   /**
-   * 3: a subscriber has a delivery policy, and the limits say which delivery features it may use
-   * (2: a source has a list of secrets; 1 had one).
+   * 4: a subscriber may have a push endpoint, and a backoff may be a schedule (3: a subscriber
+   * has a delivery policy, and the limits say which delivery features it may use; 2: a source has
+   * a list of secrets; 1 had one).
    */
-  schema: z.literal(3),
+  schema: z.literal(4),
   tenant: TenantId,
   version: z.number().int().positive(),
   issuedAt: z.string(),
@@ -67,12 +70,20 @@ export const DesiredConfig = z.object({
       filters: z.array(z.string().max(200)).max(50),
       /** How its instances share its events, and whether they send receipts. */
       delivery: DeliveryPolicy,
+      /**
+       * Where the gateway POSTs its events (Standard Webhooks), or `null` for a subscriber that
+       * connects out. With one, the delivery is mode `one` with receipts.
+       */
+      endpoint: Endpoint.nullable(),
     }),
   ),
 });
 export type DesiredConfig = z.infer<typeof DesiredConfig>;
 
-/** A desired config whose subscribers keep to its limits: one outside them is refused at its field. */
+/**
+ * A desired config whose subscribers keep to its limits, and whose endpoints go with their
+ * delivery policies: one outside them is refused at its field.
+ */
 export const CheckedConfig = DesiredConfig.superRefine((config, context) => {
   config.subscribers.forEach((subscriber, index) => {
     const refusal = deliveryRefusal(subscriber.delivery, config.limits.delivery);
@@ -81,6 +92,14 @@ export const CheckedConfig = DesiredConfig.superRefine((config, context) => {
         code: "custom",
         path: ["subscribers", index, ...refusal.field.split(".")],
         message: `subscriber ${subscriber.name}: ${refusal.message}`,
+      });
+    }
+    const mismatch = endpointPolicyRefusal(subscriber.endpoint, subscriber.delivery);
+    if (mismatch !== undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["subscribers", index, "endpoint"],
+        message: `subscriber ${subscriber.name}: ${mismatch}`,
       });
     }
   });
@@ -139,6 +158,7 @@ export function tenantOfDesired(config: DesiredConfig): Tenant {
       tokenSha256: subscriber.tokenSha256,
       createdAt: config.issuedAt,
       delivery: subscriber.delivery,
+      endpoint: subscriber.endpoint,
     };
   }
   return withDefaultProject<Tenant>({

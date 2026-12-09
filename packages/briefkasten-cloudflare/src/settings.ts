@@ -65,6 +65,9 @@ export function settingsOfEnv(env: Env): Promise<Settings> {
     ...(env.ADMIN_TOKEN === undefined || env.ADMIN_TOKEN === ""
       ? {}
       : { tokens: { [ADMIN]: { scope: "admin", token: { $env: "ADMIN_TOKEN" } } } }),
+    ...(env.ENDPOINT_SIGNING_KEY === undefined || env.ENDPOINT_SIGNING_KEY === ""
+      ? {}
+      : { endpoints: { signingKey: { $env: "ENDPOINT_SIGNING_KEY" } } }),
   });
   return settingsOf(document, envSecrets(env));
 }

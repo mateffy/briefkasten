@@ -192,7 +192,7 @@ export async function desiredConfig(
   overrides: Partial<DesiredConfig> = {},
 ): Promise<DesiredConfig> {
   return {
-    schema: 3,
+    schema: 4,
     tenant,
     version,
     issuedAt: new Date().toISOString(),
@@ -229,6 +229,7 @@ export async function desiredConfig(
         tokenSha256: await sha256Hex(SUBSCRIBER_TOKEN),
         filters: [],
         delivery: { mode: "all", receipts: null },
+        endpoint: null,
       },
     ],
     ...overrides,

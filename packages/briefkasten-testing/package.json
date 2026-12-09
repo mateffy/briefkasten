@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/testing",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "The coverage every briefkasten package is held to, and the meta test that checks it",
   "license": "MIT",
@@ -14,10 +14,18 @@
     "./meta": {
       "types": "./src/meta.ts",
       "default": "./src/meta.ts"
+    },
+    "./standard-webhooks": {
+      "types": "./src/standard-webhooks.ts",
+      "default": "./src/standard-webhooks.ts"
+    },
+    "./push-delivery": {
+      "types": "./src/push-delivery.ts",
+      "default": "./src/push-delivery.ts"
     }
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsgo --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
   },

@@ -205,7 +205,11 @@ describe("connect()", () => {
     });
     odd.on("error", () => undefined);
     expect(await odd.closed).toMatchObject({ code: "bad_request", message: "the socket broke" });
-    const closing = connect({ url: "https://inbox.example", token: "t", connect: gateway([]).connect });
+    const closing = connect({
+      url: "https://inbox.example",
+      token: "t",
+      connect: gateway([]).connect,
+    });
     await closing.close();
     expect(await closing.closed).toBeUndefined();
   });

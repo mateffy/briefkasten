@@ -103,8 +103,8 @@ export function typeScriptFiles(root: string, folder: string): string[] {
 
 /**
  * The files a test imports by a relative path (static, dynamic or `export … from`), as paths
- * from `root`. A specifier is resolved as a file, a `.js` name for its `.ts` file, or a folder's
- * `index.ts`; one that matches nothing is left out.
+ * from `root`. A specifier is extensionless (the repository's rule), so it is resolved as a `.ts`
+ * file or a folder's `index.ts`; one that matches nothing is left out.
  */
 export function importsOf(root: string, test: string): string[] {
   const text = readFileSync(join(root, test), "utf8");
@@ -114,9 +114,9 @@ export function importsOf(root: string, test: string): string[] {
   ].flatMap((match) => match.slice(1, 2));
   const imported = new Set<string>();
   for (const specifier of specifiers) {
-    const base = join(dirname(test), specifier.replace(/\.js$/, ".ts"));
-    const hit = [base, `${base}.ts`, join(base, "index.ts")].find(
-      (candidate) => candidate.endsWith(".ts") && existsSync(join(root, candidate)),
+    const base = join(dirname(test), specifier);
+    const hit = [`${base}.ts`, join(base, "index.ts")].find((candidate) =>
+      existsSync(join(root, candidate)),
     );
     if (hit !== undefined) imported.add(hit.split(sep).join("/"));
   }

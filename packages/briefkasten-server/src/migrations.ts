@@ -51,8 +51,66 @@ function deliveryPolicies(tenant: Readonly<Record<string, unknown>>): Record<str
   };
 }
 
+/** Each source's options, rewritten by `rewrite`. */
+function mapSources(
+  tenant: Readonly<Record<string, unknown>>,
+  rewrite: (options: Readonly<Record<string, unknown>>) => Record<string, unknown>,
+): Record<string, unknown> {
+  const projects = Object.entries(recordOf(tenant["projects"])).map(([name, value]) => {
+    const project = recordOf(value);
+    const sources = Object.entries(recordOf(project["sources"])).map(([source, each]) => {
+      const row = recordOf(each);
+      return [
+        source,
+        "options" in row ? { ...row, options: rewrite(recordOf(row["options"])) } : row,
+      ];
+    });
+    return [name, { ...project, sources: Object.fromEntries(sources) }];
+  });
+  return { ...tenant, projects: Object.fromEntries(projects) };
+}
+
+/**
+ * A custom source that verified Standard Webhooks as an HMAC with a `list` signature (`v1,…`)
+ * verifies with the `standard-webhooks` scheme, under the headers its signature was read from:
+ * the `list` format is gone.
+ */
+function standardWebhooksScheme(
+  tenant: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  return mapSources(tenant, (options) => {
+    const overrides = recordOf(options["overrides"]);
+    const verify = recordOf(overrides["verify"]);
+    const signature = recordOf(verify["signature"]);
+    if (verify["scheme"] !== "hmac" || recordOf(signature["format"])["kind"] !== "list") {
+      return { ...options };
+    }
+    const from = JSON.stringify(signature["from"] ?? "");
+    const svix = from.includes("svix-");
+    const headers = svix && from.includes("webhook-") ? "either" : svix ? "svix" : "webhook";
+    return {
+      ...options,
+      overrides: { ...overrides, verify: { scheme: "standard-webhooks", headers } },
+    };
+  });
+}
+
+/** Every token gets `endpoint: null`: a subscriber that connects out, as each was before push. */
+function noEndpoints(tenant: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const tokens = Object.entries(recordOf(tenant["tokens"])).map(([name, value]) => [
+    name,
+    { ...recordOf(value), endpoint: null },
+  ]);
+  return { ...tenant, tokens: Object.fromEntries(tokens) };
+}
+
 /** The steps, in order: `STEPS[n]` takes schema `n + 1` to `n + 2`. */
-export const STEPS: readonly Step[] = [secretsAsList, deliveryPolicies];
+export const STEPS: readonly Step[] = [
+  secretsAsList,
+  deliveryPolicies,
+  standardWebhooksScheme,
+  noEndpoints,
+];
 
 /** The schema the stored tenants have once every step ran. */
 export const TENANTS_SCHEMA = STEPS.length + 1;

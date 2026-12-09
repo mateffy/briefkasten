@@ -59,19 +59,19 @@ backoff (a random wait from half of the delay to all of it, doubled after each f
 s) and resumes after the last event it handled (for a subscriber in mode `one`, the gateway keeps
 the group's place instead).
 
-| Option            | What it does                                                                  |
-| ----------------- | ----------------------------------------------------------------------------- |
-| `token`           | A subscriber token (`briefkasten token create`)                               |
-| `filters`         | Patterns; the gateway sends only the events that match one                    |
-| `project`         | Only this project's events                                                    |
+| Option            | What it does                                                                 |
+| ----------------- | ---------------------------------------------------------------------------- |
+| `token`           | A subscriber token (`briefkasten token create`)                              |
+| `filters`         | Patterns; the gateway sends only the events that match one                   |
+| `project`         | Only this project's events                                                   |
 | `since`           | Start after this event id, for example the last one you stored in `on_event` |
-| `on_event`        | Runs after each handled event                                                 |
-| `transport`       | `Transport::Auto` (the default: a WebSocket, else SSE), `WebSocket`, `Sse`    |
-| `reconnect_delay` | The first wait before a reconnect (1 s by default)                            |
-| `on_gap`          | Events after this id were missed: the gateway no longer had them              |
-| `on_hello`        | The gateway's hello (a subscriber in mode `one` or with receipts)             |
-| `ping`            | How often a WebSocket says the text `ping` (30 s by default)                  |
-| `on_error`        | Errors the inbox goes on after; without one, they go to `tracing`             |
+| `on_event`        | Runs after each handled event                                                |
+| `transport`       | `Transport::Auto` (the default: a WebSocket, else SSE), `WebSocket`, `Sse`   |
+| `reconnect_delay` | The first wait before a reconnect (1 s by default)                           |
+| `on_gap`          | Events after this id were missed: the gateway no longer had them             |
+| `on_hello`        | The gateway's hello (a subscriber in mode `one` or with receipts)            |
+| `ping`            | How often a WebSocket says the text `ping` (30 s by default)                 |
+| `on_error`        | Errors the inbox goes on after; without one, they go to `tracing`            |
 
 Every stream is `<url>/api/v1/stream`. The token goes in the `Authorization` header, and every
 request says `User-Agent: briefkasten-rust/<version> (protocol 1.1)`. A WebSocket keeps itself
@@ -217,6 +217,33 @@ closes it gracefully; dropping it does the same in the background.
 `github:push`, `github:pull_request.*`, `*:issue.created`, `acme-shop:github:*:acme/shop:**`. A
 pattern of exactly two parts is `source:event` (`address_pattern` says what one means,
 `matches_pattern` matches, `Event::address` is what they match against).
+
+## Verifying a push delivery
+
+A gateway that pushes deliveries to your app's URL signs each one per
+[Standard Webhooks](https://www.standardwebhooks.com). Verify it on the raw body, exactly as it
+came, with the request's headers as name and value pairs:
+
+```rust
+use briefkasten::{WebhookError, WebhookVerifying, verify_webhook};
+
+fn receive(headers: &[(String, String)], body: &[u8]) -> Result<String, WebhookError> {
+    let verifying = WebhookVerifying {
+        secrets: vec![std::env::var("BRIEFKASTEN_ENDPOINT_SECRET").unwrap_or_default()],
+        ..WebhookVerifying::default()
+    };
+    let verified = verify_webhook(headers.iter().map(|(k, v)| (k, v)), body, &verifying)?;
+    Ok(verified.id) // the idempotency key: the same on every attempt
+}
+# fn main() {}
+```
+
+`secrets` takes several `whsec_` secrets, so a rotation has no gap. For asymmetric signing give
+`public_keys` (`whpk_…`) and the `endpoint_id` the gateway shared. The timestamp must be within
+`WEBHOOK_TOLERANCE` (five minutes) of now, either way. A refusal is a `WebhookError`:
+`MissingHeaders`, `InvalidHeaders`, `NoMatch`, `TooOld` or `TooNew` (`code()` gives the spec's
+name). An endpoint verification challenge (`webhook-challenge`) is answered with
+`challenge_response`.
 
 ## Errors
 

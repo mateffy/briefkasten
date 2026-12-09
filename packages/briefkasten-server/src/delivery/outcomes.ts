@@ -67,7 +67,8 @@ export function createOutcomes(core: Core): Outcomes {
       await dead(run, row, error ?? row.lastError);
       return;
     }
-    const notBefore = run.now + retryDelayMs(receipts.backoff, row.attempt, more.retryIn);
+    const notBefore =
+      run.now + retryDelayMs(receipts.backoff, row.attempt, more.retryIn, core.runtime.random);
     await store.put({
       ...row,
       state: "retry",

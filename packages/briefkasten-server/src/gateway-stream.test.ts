@@ -5,6 +5,7 @@ import { gatewayDelivery } from "./gateway-delivery";
 import { memoryStores } from "./memory";
 import { Fanout } from "./stream";
 import { T0 } from "./test/store-contract";
+import { offlinePush } from "./test/dispatch-kit";
 import { memoryConfig, settingsFor, tenant } from "./test-kit";
 
 const log = (): void => undefined;
@@ -23,6 +24,7 @@ describe("opening the stream", () => {
       runtime,
       log,
       tenant: (name) => state.tenants.get(name),
+      push: offlinePush(runtime),
     });
     const open = streamOpener({
       state: () => state,

@@ -7,11 +7,10 @@ import { EVENT_PREFIX, alertBodySchema, events } from "./posthog-schemas";
  *
  * PostHog's HTTP Webhook destination signs a request when it has a **Signing secret**, in one of
  * two formats. This preset takes the default one, **Standard Webhooks**
- * (https://www.standardwebhooks.com), because it signs a timestamp too: `webhook-signature:
- * v1,<base64>` is HMAC-SHA256, keyed with the base64-decoded secret (`whsec_` prefix optional, at
- * least 24 bytes), over `<webhook-id>.<webhook-timestamp>.<raw body>`; `webhook-timestamp` is in
- * seconds, and a delivery more than five minutes from now is refused. A request with no
- * signature, or none that matches, fails closed. The other format (`X-Hub-Signature-256`, the
+ * (https://www.standardwebhooks.com), because it signs a timestamp too: the spec's
+ * `standard-webhooks` scheme verifies its `v1` signature with the source's `whsec_` secret, refuses
+ * a delivery more than five minutes from now, and does not publish a `webhook-id` twice. A request
+ * with no signature, or none that matches, fails closed. The other format (`X-Hub-Signature-256`, the
  * body alone) signs no time, and is not accepted.
  *
  * The target is the issue's key: fabrik's PostHog tracker keys an error the same way (`errorKey`
@@ -33,17 +32,7 @@ export const posthogPreset = definePreset({
   secret: { origin: "generated", format: "whsec", label: "Signing secret" },
   inputs: {},
   spec: {
-    verify: {
-      scheme: "hmac",
-      key: "whsec",
-      encoding: "base64",
-      signature: {
-        from: { header: "webhook-signature" },
-        format: { kind: "list", versionPrefix: "v1," },
-      },
-      signed: "{header:webhook-id}.{header:webhook-timestamp}.{body}",
-      timestamp: { from: { header: "webhook-timestamp" } },
-    },
+    verify: { scheme: "standard-webhooks" },
     event: {
       template: "{json:event}",
       default: "unknown",

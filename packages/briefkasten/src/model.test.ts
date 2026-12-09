@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   ALL_DELIVERY,
+  Backoff,
   DEFAULT_DELIVERY,
+  Endpoint,
+  endpointPolicyRefusal,
   DeliveryLimits,
   DeliveryPolicy,
   Limits,
@@ -15,6 +18,7 @@ import {
   withDefaultProject,
   type Receipts,
 } from "./model";
+import { PUSH_DELIVERY } from "./endpoint";
 
 const issues = (value: unknown): string[] =>
   DeliveryPolicy.safeParse(value).error?.issues.map((each) => each.message) ?? [];
@@ -46,6 +50,7 @@ describe("Route and Token", () => {
       tokenSha256: "a".repeat(64),
       createdAt: "",
       delivery: DEFAULT_DELIVERY,
+      endpoint: null,
     };
     expect(Token.parse(token).scope).toBe("subscribe");
     expect(Token.safeParse({ ...token, tokenSha256: "A".repeat(64) }).success).toBe(false);
@@ -54,6 +59,42 @@ describe("Route and Token", () => {
     ]);
     expect(Token.safeParse({ ...token, scope: "manage" }).success).toBe(false);
     expect(Token.safeParse({ ...token, scope: "manage", delivery: null }).success).toBe(true);
+  });
+
+  it("give a push subscriber an endpoint, mode one with receipts, and nobody else one", () => {
+    const endpoint = {
+      id: "ep_1",
+      url: "https://app.example.com/hook",
+      secrets: [{ value: "whsec_x", expiresAt: null }],
+    };
+    const push = {
+      scope: "subscribe",
+      project: null,
+      filters: [],
+      tokenSha256: "a".repeat(64),
+      createdAt: "",
+      delivery: PUSH_DELIVERY,
+      endpoint,
+    };
+    expect(Token.parse(push).endpoint).toEqual(endpoint);
+    expect(Token.safeParse({ ...push, delivery: DEFAULT_DELIVERY }).error?.issues[0]?.path).toEqual(
+      ["endpoint"],
+    );
+    expect(endpointPolicyRefusal(endpoint, null)).toBe("only a subscriber has an endpoint");
+    expect(endpointPolicyRefusal(undefined, null)).toBeUndefined();
+    expect(Endpoint.safeParse({ ...endpoint, id: "ep.1" }).success).toBe(false);
+    expect(Endpoint.safeParse({ ...endpoint, url: "ftp://app.example.com" }).success).toBe(false);
+  });
+});
+
+describe("Backoff", () => {
+  it("is fixed, exponential, or a schedule of waits with a jitter", () => {
+    expect(Backoff.parse({ kind: "schedule", seconds: [5, 300], jitter: 0.1 }).kind).toBe(
+      "schedule",
+    );
+    expect(Backoff.safeParse({ kind: "schedule", seconds: [], jitter: 0.1 }).success).toBe(false);
+    expect(Backoff.safeParse({ kind: "schedule", seconds: [5], jitter: 2 }).success).toBe(false);
+    expect(Backoff.parse({ kind: "fixed", initialSeconds: 1, maxSeconds: 5 }).kind).toBe("fixed");
   });
 });
 

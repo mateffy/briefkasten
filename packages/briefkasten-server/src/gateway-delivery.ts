@@ -14,7 +14,9 @@ import {
 } from "briefkasten";
 import { createDispatcher } from "./delivery/dispatcher";
 import { deliveryDriver, type DeliveryDriver } from "./delivery/driver";
+import { pushEndpoints, type PushEndpoints } from "./delivery/endpoints";
 import { nodeTimer, type DeliveryTimer } from "./delivery/node-timer";
+import type { PushDeps } from "./delivery/push";
 import type { DeliveryStore } from "./delivery/store";
 import { Fanout, openDispatchedSession, type StreamSession } from "./stream";
 
@@ -36,10 +38,15 @@ export interface GatewayDeliveryDeps {
   readonly tenant: (name: string) => Tenant | undefined;
   /** Asks the host to call `tick` at this time; without, a Node timer does. */
   readonly wake?: (at: number) => void;
+  /** How push endpoints are POSTed to. */
+  readonly push: PushDeps;
 }
 
 export interface GatewayDelivery {
   readonly driver: DeliveryDriver;
+  /** The push endpoints: connected while active, POSTed each event the dispatcher sends them. */
+  readonly endpoints: PushEndpoints;
+  readonly push: PushDeps;
   /** A dispatched subscriber's session: refused without receipts it needs, or past the caps. */
   session(
     url: URL,
@@ -87,6 +94,12 @@ export function gatewayDelivery(deps: GatewayDeliveryDeps): GatewayDelivery {
     policy: DeliveryPolicy,
     request: { readonly wants: (event: BriefkastenEvent) => boolean; readonly since?: string },
   ): StreamSession {
+    if ((tenant.tokens[subscriber]?.endpoint ?? null) !== null) {
+      throw new BriefkastenError(
+        "conflict",
+        `subscriber ${subscriber} has an endpoint: the gateway POSTs its events there, so it takes no stream`,
+      );
+    }
     const params = url.searchParams;
     if (policy.receipts !== null && params.get(STREAM_PARAMS.receipts) !== "1") {
       throw new BriefkastenError(
@@ -144,8 +157,18 @@ export function gatewayDelivery(deps: GatewayDeliveryDeps): GatewayDelivery {
     return new Response(null, { status: HTTP_NO_CONTENT });
   }
 
+  const endpoints = pushEndpoints({
+    driver,
+    store: deps.delivery,
+    push: deps.push,
+    tenant: deps.tenant,
+    log,
+  });
+
   return {
     driver,
+    endpoints,
+    push: deps.push,
     session,
     receipts,
     close: () => {

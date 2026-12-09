@@ -23,6 +23,7 @@ function setup(broken?: Partial<Dispatcher>) {
         filters: [],
         tokenSha256: "a".repeat(64),
         createdAt: "",
+        endpoint: null,
         delivery: ONE,
       },
     },

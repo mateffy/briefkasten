@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEAD_LETTERS_GROUP,
   EVENT_GROUP,
+  endpointLine,
   marks,
   policyLine,
   statusLine,
@@ -37,6 +38,21 @@ describe("the delivery commands", () => {
     ).toBe("one, round-robin, receipts 30s ×5 (no errors)");
   });
 
+  it("say where a push subscriber's events go, and why not", () => {
+    const endpoint = {
+      id: "ep_1",
+      url: "https://app.example.com/hook",
+      status: "disabled",
+      disabledReason: null,
+      disabledAt: null,
+      liveSecrets: 1,
+      publicKey: null,
+    } as const;
+    expect(endpointLine(endpoint)).toBe(
+      "POSTs to https://app.example.com/hook (disabled since -: -)",
+    );
+  });
+
   it("say an event's outcomes in a few words", () => {
     expect(statusLine({ delivered: 0, done: 0, failed: 0, pending: 0, dead: 0 })).toBe(
       "no deliveries",
@@ -47,7 +63,7 @@ describe("the delivery commands", () => {
   });
 
   it("name their commands", () => {
-    expect(SUBSCRIBER_GROUP.specs.map((each) => each.name)).toEqual(["status"]);
+    expect(SUBSCRIBER_GROUP.specs.map((each) => each.name)).toEqual(["status", "enable", "verify"]);
     expect(DEAD_LETTERS_GROUP.specs.map((each) => each.name)).toEqual(["list", "replay", "drop"]);
   });
 

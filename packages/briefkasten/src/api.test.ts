@@ -63,6 +63,29 @@ describe("READERS", () => {
     expect(READERS["events.list"].readInput({ limit: "0" }).success).toBe(false);
   });
 
+  it("parses a push subscriber's endpoint, and a change to it", () => {
+    const create = READERS["tokens.create"];
+    const url = "https://app.example.com/hook";
+    expect(create.readInput({ kind: "subscriber", name: "h", endpoint: { url } }).success).toBe(
+      true,
+    );
+    const secret = `whsec_${btoa("x".repeat(32))}`;
+    expect(
+      create.readInput({ kind: "subscriber", name: "h", endpoint: { url, secret } }).success,
+    ).toBe(true);
+    expect(
+      create.readInput({ kind: "subscriber", name: "h", endpoint: { url, secret: "plain" } })
+        .success,
+    ).toBe(false);
+    expect(create.readInput({ kind: "management", name: "h", endpoint: { url } }).success).toBe(
+      false,
+    );
+    const update = READERS["tokens.update"];
+    expect(update.readInput({ id: "h", rotateSecret: true, graceSeconds: 60 }).success).toBe(true);
+    expect(update.readInput({ id: "h", endpoint: null }).success).toBe(true);
+    expect(update.readInput({ id: "h" }).success).toBe(false);
+  });
+
   it("parses answers", () => {
     expect(READERS.whoami.readOutput({}).success).toBe(false);
     const methods = READERS["auth.methods"].readOutput({

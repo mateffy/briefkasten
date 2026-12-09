@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { DEFAULT_DELIVERY, DEFAULT_PROJECT, DeliveryPolicy, Name, Route } from "./model";
+import { DEFAULT_DELIVERY, DEFAULT_PROJECT, DeliveryPolicy, Endpoint, Name, Route } from "./model";
+import { PUSH_DELIVERY } from "./endpoint";
+import { secretBytes } from "./standard-webhooks";
 import { DEFAULT_GRACE_SECONDS, MAX_GRACE_SECONDS, MIN_SECRET_LENGTH } from "./secrets";
 import { AUTH_API } from "./api-auth";
 import { DELIVERY_API } from "./api-delivery";
@@ -17,6 +19,7 @@ import {
   ProjectView,
   SourceView,
   SourceWithSecret,
+  SubscriberUpdated,
   TokenView,
   TokenWithSecret,
   UsageView,
@@ -37,6 +40,18 @@ export * from "./api-operation";
 export * from "./api-shapes";
 
 // ── Operations ────────────────────────────────────────────────────────────
+
+/** A push endpoint as a subscriber is made with it: its URL, and its secret when not made here. */
+const EndpointInput = z.object({
+  url: Endpoint.shape.url,
+  secret: z
+    .string()
+    .refine((secret) => secret.startsWith("whsec_") && secretBytes(secret) !== undefined, {
+      message: "a Standard Webhooks secret: whsec_ and at least 24 bytes, base64",
+    })
+    .optional()
+    .describe("Its whsec_ secret (default: a new one, answered once)"),
+});
 
 /** The project an operation acts on: the tenant's default project when none is given. */
 const project = {
@@ -233,14 +248,20 @@ export const API = {
           .optional()
           .describe("A management token's scopes (default: read)"),
         delivery: DeliveryPolicy.optional().describe(
-          `A subscriber's delivery policy (default: ${JSON.stringify(DEFAULT_DELIVERY)})`,
+          `A subscriber's delivery policy (default: ${JSON.stringify(DEFAULT_DELIVERY)}; with an endpoint, ${JSON.stringify(PUSH_DELIVERY)})`,
+        ),
+        endpoint: EndpointInput.optional().describe(
+          "A push subscriber's endpoint: the gateway POSTs its events there, signed per Standard Webhooks",
         ),
       })
       .refine(
         (input) =>
           input.kind === "subscriber" ||
-          (input.project == null && input.filters === undefined && input.delivery === undefined),
-        "a management token has no project, filters or delivery",
+          (input.project == null &&
+            input.filters === undefined &&
+            input.delivery === undefined &&
+            input.endpoint === undefined),
+        "a management token has no project, filters, delivery or endpoint",
       )
       .refine(
         (input) => input.kind === "management" || input.scopes === undefined,
@@ -252,11 +273,43 @@ export const API = {
     id: "tokens.update",
     method: "PATCH",
     path: "/tokens/:id",
-    summary: "Change a subscriber's delivery policy: its mode, strategy, prefetch and receipts",
+    summary:
+      "Change a subscriber: its delivery policy (mode, strategy, prefetch, receipts), and its push endpoint (set, change the URL, rotate the secret, remove)",
     access: "manage",
     tenant: true,
-    input: z.object({ id: z.string().min(1), delivery: DeliveryPolicy }),
-    output: TokenView,
+    input: z
+      .object({
+        id: z.string().min(1),
+        delivery: DeliveryPolicy.optional(),
+        endpoint: z
+          .object({ url: Endpoint.shape.url })
+          .nullable()
+          .optional()
+          .describe(
+            "The endpoint's URL (a subscriber without one gets one, with a new secret), or null to remove it",
+          ),
+        rotateSecret: z
+          .boolean()
+          .optional()
+          .describe("Give the endpoint a new whsec_ secret, answered once"),
+        graceSeconds: z
+          .number()
+          .int()
+          .min(0)
+          .max(MAX_GRACE_SECONDS)
+          .optional()
+          .describe(
+            `How long the old secrets keep signing after a rotation (default ${DEFAULT_GRACE_SECONDS})`,
+          ),
+      })
+      .refine(
+        (input) =>
+          input.delivery !== undefined ||
+          input.endpoint !== undefined ||
+          input.rotateSecret === true,
+        "give delivery, endpoint or rotateSecret",
+      ),
+    output: SubscriberUpdated,
   }),
   "tokens.delete": op({
     id: "tokens.delete",

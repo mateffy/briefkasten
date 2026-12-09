@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/server",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "The briefkasten gateway (createGateway): hooks, the management API and the event stream, with a Node runtime over node:sqlite (@briefkasten/server/node)",
   "keywords": [
     "briefkasten",
@@ -48,7 +48,7 @@
   },
   "scripts": {
     "build": "tsdown",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsgo --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
   },
