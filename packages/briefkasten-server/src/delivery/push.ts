@@ -1,11 +1,11 @@
 import {
   WEBHOOK_HEADERS,
+  deliveryAnswer,
   endpointUrlRefusal,
   liveSecrets,
   newChallenge,
   privateAddress,
   signWebhook,
-  truncateBytes,
   verifyChallengeResponse,
   webhookPayload,
   type BriefkastenEvent,
@@ -45,34 +45,10 @@ export interface PushResult {
   readonly gone: boolean;
 }
 
-const HTTP_GONE = 410;
-/** Answers that ask the sender to slow down: their `Retry-After` is the retry's wait. */
-const THROTTLED = new Set([429, 502, 504]);
-/** How much of a failed answer's body the error keeps. */
-const BODY_BYTES = 1024;
 const MS = 1000;
 const MIN_TIMEOUT_MS = 1000;
 /** A request ends this long before the delivery's lease, so its own answer settles it. */
 const LEASE_MARGIN_MS = 500;
-
-/** The seconds a `Retry-After` asks for (seconds, or an HTTP date); undefined when unreadable. */
-export function retryAfterSeconds(header: string | null, now: number): number | undefined {
-  if (header === null) {
-    return undefined;
-  }
-  const trimmed = header.trim();
-  if (/^\d+$/.test(trimmed)) {
-    return Number(trimmed);
-  }
-  const at = Date.parse(trimmed);
-  return Number.isNaN(at) ? undefined : Math.max(0, Math.ceil((at - now) / MS));
-}
-
-/** The start of a body, for an error: at most 1 KB; nothing when it cannot be read. */
-async function bodyStart(response: Response): Promise<string | undefined> {
-  const text = await response.text().catch(() => "");
-  return text === "" ? undefined : truncateBytes(text, BODY_BYTES);
-}
 
 /** Why an endpoint must not be POSTed to now: its URL, or (in `multi` mode) where it resolves. */
 export async function pushRefusal(deps: PushDeps, url: string): Promise<string | undefined> {
@@ -223,26 +199,21 @@ export async function pushEvent(
       gone: false,
     };
   }
-  const { status } = response;
-  if (status >= 200 && status < 300) {
-    await response.body?.cancel();
+  const answer = await deliveryAnswer(response, deps.runtime.now());
+  if (answer.ok) {
     return { receipt: { delivery: delivery.id, outcome: "done", durationMs: took() }, gone: false };
   }
-  const body = await bodyStart(response);
+  const { status } = answer;
   const error: ReceiptError = {
-    message:
-      status === HTTP_GONE
-        ? "the endpoint answered 410 Gone: it is disabled until it is enabled again"
-        : status >= 300 && status < 400
-          ? `the endpoint answered ${status}, a redirect: redirects are not followed`
-          : `the endpoint answered ${status}`,
+    message: answer.gone
+      ? "the endpoint answered 410 Gone: it is disabled until it is enabled again"
+      : answer.redirect
+        ? `the endpoint answered ${status}, a redirect: redirects are not followed`
+        : `the endpoint answered ${status}`,
     type: `http_${status}`,
-    ...(body === undefined ? {} : { stack: body }),
+    ...(answer.head === undefined ? {} : { stack: answer.head }),
   };
-  const retryIn = THROTTLED.has(status)
-    ? retryAfterSeconds(response.headers.get("retry-after"), deps.runtime.now())
-    : undefined;
-  return { receipt: failed(delivery.id, took(), error, retryIn), gone: status === HTTP_GONE };
+  return { receipt: failed(delivery.id, took(), error, answer.retryIn), gone: answer.gone };
 }
 
 /** What an endpoint verification check came to. */

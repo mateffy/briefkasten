@@ -3,7 +3,7 @@
 __all__ = ["PROTOCOL_VERSION", "USER_AGENT", "VERSION"]
 
 #: This library's version.
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 
 #: The briefkasten stream protocol this library speaks, and whose conformance scenarios it passes.
 PROTOCOL_VERSION = "1.1"

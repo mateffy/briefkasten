@@ -10,19 +10,20 @@ import { events } from "./linear-schemas";
  * would silently drop a perfectly good agent session.
  *
  * What a delivery becomes is Linear's alone and stays code (`./linear.ts`): an agent session's
- * prompt and actor, an issue change, and which deliveries are neither.
+ * prompt and actor, an issue change or a change on an issue, and which deliveries are neither.
  */
 export const linearPreset = definePreset({
   id: "linear",
   name: "Linear",
   category: "project",
-  description: "Issues and agent sessions from a Linear workspace.",
+  description:
+    "Issues, their comments and attachments, and agent sessions from a Linear workspace.",
   verification:
     "Linear signs each delivery with HMAC-SHA256 of the body (`Linear-Signature`), keyed with the secret Linear shows you; `webhookTimestamp` must be within five minutes.",
   docs: "https://linear.app/developers/webhooks",
   setup: [
     "Settings → API → Webhooks (or your OAuth app's webhook), the hook URL as its URL",
-    "Subscribe to Issues and Agent session events",
+    "Subscribe to Issues, Comments, Issue attachments and Agent session events",
     "Paste the webhook's signing secret here",
   ],
   secret: { origin: "provider", format: "token", label: "Signing secret" },

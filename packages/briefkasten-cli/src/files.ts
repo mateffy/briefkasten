@@ -31,6 +31,11 @@ export async function writeJson(path: string, value: unknown, mode: number): Pro
   await rename(temporary, path);
 }
 
+/** A file's mode: its type and permission bits. */
+export async function modeOf(path: string): Promise<number> {
+  return (await stat(path)).mode;
+}
+
 /** Whether a path exists. */
 export async function exists(path: string): Promise<boolean> {
   try {

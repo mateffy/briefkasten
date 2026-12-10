@@ -537,6 +537,43 @@ describe("github adapter", () => {
     expect(status?.body["branches"]).toEqual([{ name: "feature" }]);
   });
 
+  it("publishes releases, labels, branches made or removed, and sub-issues under their address", async () => {
+    const binding = github({ secrets: [SECRET], auth: { kind: "token", token: TOKEN } });
+    const repository = { id: 1, full_name: "octo/app", html_url: "u", default_branch: "main" };
+    const deliver = async (event: string, body: Record<string, unknown>) => {
+      const result = await instanceFor(binding).handleWebhook(
+        request({ ...body, repository, sender: { login: "mia" } }, { "x-github-event": event }),
+      );
+      expect(result.response.status).toBe(202);
+      return result.events[0];
+    };
+    const release = await deliver("release", {
+      action: "published",
+      release: { id: 3, tag_name: "v1.2.0", name: "1.2" },
+    });
+    expect(release?.event).toBe("release.published");
+    expect(release?.target).toBe("octo/app:release:v1.2.0");
+    expect(
+      (await deliver("label", { action: "edited", label: { name: "bug", color: "d73a4a" } }))
+        ?.target,
+    ).toBe("octo/app:label:bug");
+    expect((await deliver("create", { ref: "feature", ref_type: "branch" }))?.target).toBe(
+      "octo/app:refs/heads/feature",
+    );
+    expect((await deliver("delete", { ref: "v1", ref_type: "tag" }))?.target).toBe(
+      "octo/app:refs/tags/v1",
+    );
+    expect(
+      (
+        await deliver("sub_issues", {
+          action: "sub_issue_added",
+          parent_issue: { number: 7 },
+          sub_issue: { number: 9 },
+        })
+      )?.target,
+    ).toBe("octo/app:issue:7");
+  });
+
   it("exposes actions bound to the instance", () => {
     const binding = github({ secrets: [SECRET], auth: { kind: "token", token: TOKEN } });
     expect(binding.actions["dispatchWorkflow"]).not.toBeUndefined();

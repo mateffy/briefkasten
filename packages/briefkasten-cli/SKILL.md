@@ -144,6 +144,10 @@ GitHub sends a `ping` at once; it shows up as an event with the target `acme/sho
 | CI results                           | `check_suite`, `check_run`, `workflow_run`, `status`                               | `check_suite.completed`, `check_run.completed`, `workflow_run.completed`, `status`   | `owner/repo:pull:<n>` for a check on one pull request, else `owner/repo:commit:<sha>`; `owner/repo:run:<id>` for a workflow run |
 | pushes                               | `push`                                                                             | `push`                                                                               | `owner/repo:<ref>`                                                                                                              |
 | issues                               | `issues`                                                                           | `issues.opened`, `issues.closed`, …                                                  | `owner/repo:issue:<n>`                                                                                                          |
+| sub-issues                           | `sub_issues`                                                                       | `sub_issues.sub_issue_added`, …                                                      | `owner/repo:issue:<parent>`                                                                                                     |
+| releases                             | `release`                                                                          | `release.published`, …                                                               | `owner/repo:release:<tag>`                                                                                                      |
+| labels                               | `label`                                                                            | `label.created`, `label.edited`, `label.deleted`                                     | `owner/repo:label:<name>`                                                                                                       |
+| branches and tags made or removed    | `create`, `delete`                                                                 | `create`, `delete`                                                                   | `owner/repo:refs/heads/<branch>` or `owner/repo:refs/tags/<tag>`                                                                |
 
 GitHub events not in this table are acknowledged but make no event.
 
@@ -156,7 +160,7 @@ GitHub events not in this table are acknowledged but make no event.
    ```
 
 2. Tell the user where to add the webhook, and give them the hook URL:
-   - **Linear**: Settings → API → Webhooks → New webhook. URL: the hook URL. Data types: Issues and, for an agent, Agent session events.
+   - **Linear**: Settings → API → Webhooks → New webhook. URL: the hook URL. Data types: Issues, Comments and Issue attachments, and, for an agent, Agent session events.
    - **Sentry**: Settings → Developer Settings → Custom Integrations → Create New Integration → Internal Integration. Webhook URL: the hook URL. Turn on **Alert Rule Action**, and under **Webhooks** tick `issue` and `error`.
    - **Nightwatch**: the application's Issues settings → Webhooks → add. URL: the hook URL. Nightwatch allows one webhook per application.
 3. The provider then shows its signing secret: Linear's signing secret, Sentry's **Client Secret**, or Nightwatch's under Issues settings → Webhooks → Edit. The user sets it on the source in their own terminal, so it never passes through this conversation:
@@ -169,7 +173,7 @@ GitHub events not in this table are acknowledged but make no event.
 
 The events you get:
 
-- **Linear**: `issue` (`body.action` is `create`, `update` or `remove`, plus `identifier`, `title`, `team`) and `agent_session`. The target is the issue's identifier, e.g. `DEV-42`.
+- **Linear**: `issue` (`body.action` is `create`, `update` or `remove`, plus `identifier`, `title`, `team`), `comment`, `attachment` and `issue_relation` (a change on an issue, with `body.action` and the issue's `identifier`), and `agent_session`. The target is the issue's identifier, e.g. `DEV-42`.
 - **Sentry**: `issue.created`, `issue.resolved`, `issue.assigned`, `issue.archived`, `issue.unresolved` and `error.created` (target `issue:<id>`), `event_alert.triggered`, and `metric_alert.critical`, `.warning` and `.resolved` (target `alert_rule:<id>`).
 - **Nightwatch**: `error`, with `body.action` `opened`, `reopened`, `ignored` or `resolved`. The target is `<application id>.<ref>`.
 
@@ -287,7 +291,66 @@ The other flags:
 - `--format text`: one line per event, for people. The default is JSON, which is what you want.
 - `--exec '<shell command>'`: run a command for each event instead of printing it, one event at a time (with `--ack`, the exit code answers the event's receipt). The command gets the event as JSON on standard input and in `BRIEFKASTEN_EVENT`, and in parts in `BRIEFKASTEN_EVENT_ID`, `BRIEFKASTEN_TYPE` (the event name), `BRIEFKASTEN_PROJECT`, `BRIEFKASTEN_ADAPTER`, `BRIEFKASTEN_SOURCE`, `BRIEFKASTEN_TARGET`, `BRIEFKASTEN_TENANT` and `BRIEFKASTEN_AT`.
 
+- `--forward-to <url>`: POST each event to this URL instead of printing or running it (see [Forward to a local server](#forward-to-a-local-server)). `--forwards-file`, `--no-forwards`, `--as`, `--sign`, `--forward-timeout`, `--allow-private`, `--no-ack`, `--verbose` and `--quiet` are forward mode's own flags, below.
+- `--cursor <file>`: keep the last handled event's id in this file, and resume after it when you start again (instead of `--since`).
+
 `briefkasten commands --json` lists every command and flag of the CLI you have.
+
+### Forward to a local server
+
+`--forward-to` turns the listener into a proxy: each event is POSTed to your own server instead of printed. This is the way to receive webhooks in a dev server, or in a service on another machine of your network, without writing a consumer and without a public URL:
+
+```bash
+briefkasten listen --filter '*:github:**' --forward-to http://localhost:3000/webhooks/briefkasten
+```
+
+The request is the delivery a push endpoint gets, per [Standard Webhooks](https://www.standardwebhooks.com): `content-type: application/json`, a `webhook-id` (the event's id, the same on every retry), a `webhook-timestamp`, a `webhook-signature` (`v1`), the `x-briefkasten-source`, `-event`, `-project`, `-target` and `-forward` headers, and the body `{"type","timestamp","data"}` with the event as `data`. Nothing is printed on standard output; standard error has one `{"type":"forward"}` line per target and event, and a `{"type":"summary"}` line when the listener stops.
+
+The signature is made with a `whsec_` secret: `--sign whsec_…`, or `BRIEFKASTEN_FORWARD_SECRET`, or one the listener makes and prints once (give that one to your server). Verify it with the same helper as a push endpoint, or any Standard Webhooks library:
+
+```ts
+import { verifyWebhook } from "briefkasten";
+
+const body = await request.text();
+const verified = await verifyWebhook(request.headers, body, {
+  secrets: [process.env.BRIEFKASTEN_FORWARD_SECRET ?? ""],
+});
+if (!verified.ok) return new Response("bad signature", { status: 401 });
+const event = JSON.parse(body).data; // the same event `briefkasten listen` prints
+```
+
+A server that does not verify can take the event itself, exactly the line `listen` prints, unsigned, with `--as raw`. Neither is the provider's original request: the gateway verified that one, and the stream does not carry it, so a server that must check GitHub's own signature needs `briefkasten send` (see the dev loop below) or a push endpoint.
+
+Several targets come from `briefkasten.forward.json` in the directory you start it in (or `--forwards-file <path>`; `--no-forwards` leaves it out). `--forward-to` is one more target, named `default`. Each forward takes the events its `match` globs (the gateway's route globs over `source`, `event` and `target`) select; without `match`, all of them:
+
+```json
+{
+  "forwards": [
+    {
+      "name": "shop",
+      "to": "http://localhost:3000/hooks",
+      "secret": "whsec_…",
+      "match": { "source": "shop" }
+    },
+    {
+      "name": "tenant-b",
+      "to": "http://127.0.0.1:9000/hooks",
+      "as": "raw",
+      "match": { "event": "issue.*" },
+      "timeoutSeconds": 5,
+      "headers": { "x-tenant": "b" }
+    }
+  ]
+}
+```
+
+- `secret` is one `whsec_` secret or a list, newest first (a rotation without a gap). A raw forward has none. Keep the file `chmod 600`; the listener warns when others can read secrets in it.
+- The listener reads the file again when it changes. A broken edit prints an `error` line and keeps the forwards it had.
+- A target is on the loopback by default (`localhost`, `127.0.0.1`, `[::1]`). `--allow-private` also allows a private, tailnet or link-local one; a public one is always allowed. A name is looked up when the file is read, and refused when it resolves into a private network without `--allow-private`.
+- `--forward-timeout 10s` (or `timeoutSeconds` per forward) bounds one request; the default is 30 s, at most 1 h. A redirect is never followed: it is a failure.
+- `--verbose` adds a line per attempt, with the URL (without its query) and the request's header names; `--quiet` leaves only `ready`, `gap`, `error`, `dead` and the summary.
+
+Retries belong to the gateway: forwarding turns delivery receipts on (`--ack` is implied), so a 2xx from every target that takes an event is its `done`, and anything else is `failed` and redelivered on the subscriber's backoff, then a dead letter (`briefkasten dead-letters list`). A target that got the event while another failed gets it again: dedupe on `webhook-id`. A target that answers `410 Gone` is off until the listener restarts. Events go out one at a time, in order. `--no-ack` sends no receipts: the listener then retries a failed forward after 5 s, 5 min and 30 min itself, and after that drops the event with a `dead` line (at most once). Add `--cursor ~/.cache/briefkasten/forward.cursor` so a restart resumes where it stopped.
 
 ### Wait for one event, then exit
 
@@ -327,15 +390,6 @@ kill "$(cat ~/.cache/briefkasten/listen.pid)"
 ```
 
 It stops cleanly on SIGTERM or SIGINT. A listener reconnects by itself after a dropped connection and resumes after the last event it saw (a subscriber in mode `one`: where its group left off).
-
-### Forward to a local server
-
-```bash
-briefkasten listen --filter '*:github:**' \
-  --exec 'curl -sS -X POST http://localhost:3000/briefkasten -H "content-type: application/json" --data-binary @-'
-```
-
-The local server gets briefkasten's event, already verified, not the provider's original request.
 
 ## 4. Routes and subscribers
 
@@ -498,8 +552,7 @@ Set the preview's Sentry `environment` (or `release`) to something you can match
 
 ```bash
 # 1. receive the real provider's events and hand them to the app on this machine
-briefkasten listen --filter '*:github:**' \
-  --exec 'curl -sS -X POST http://localhost:3000/briefkasten -H "content-type: application/json" --data-binary @-' &
+briefkasten listen --filter '*:github:**' --forward-to http://localhost:3000/briefkasten &
 # 2. cause events whenever you like, without touching the provider
 briefkasten source test shop --project acme-shop --event pull_request.opened
 # 3. an app that verifies GitHub's signature itself: post a signed delivery straight to it

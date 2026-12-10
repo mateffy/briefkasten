@@ -4,6 +4,14 @@ The notable changes to `@briefkasten/adapter-linear`. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Every briefkasten package, in every
 language, shares one version: a release of one is a release of all.
 
+## [0.6.0] - 2026-12-10
+
+### Added
+
+- Linear's `Comment`, `Attachment` and `IssueRelation` deliveries become `comment`, `attachment`
+  and `issue_relation` events keyed on the issue they belong to (read off the delivery's issue
+  page), so a listener hears when an issue gets a comment, a link or a relation.
+
 ## [0.5.0] - 2026-12-09
 
 Nothing changed. This release keeps the version in step with the other briefkasten packages.

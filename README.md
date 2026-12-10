@@ -303,10 +303,20 @@ jq '.body.pull_request.merged' pr-42.json
 `--exec` runs a shell command for each event, one at a time. The command gets the event as JSON on standard input and in `BRIEFKASTEN_EVENT`, and its parts in `BRIEFKASTEN_EVENT_ID`, `BRIEFKASTEN_TYPE`, `BRIEFKASTEN_PROJECT`, `BRIEFKASTEN_ADAPTER`, `BRIEFKASTEN_SOURCE`, `BRIEFKASTEN_TARGET`, `BRIEFKASTEN_TENANT` and `BRIEFKASTEN_AT`:
 
 ```bash
-# Forward GitHub's events, already verified, to an app on this machine
-briefkasten listen --filter '*:github:**' \
-  --exec 'curl -sS -X POST http://localhost:3000/briefkasten -H "content-type: application/json" --data-binary @-'
+# Post a message for each merged pull request
+briefkasten listen --filter '*:github:**:pull_request.closed' \
+  --exec 'jq -e .body.pull_request.merged >/dev/null && ./notify.sh "$BRIEFKASTEN_TARGET merged"'
 ```
+
+### Forward events to your own server
+
+`--forward-to` makes the listener a proxy: each event is POSTed to a server on your machine or network, which receives webhooks at its own URL without a public address. The request is the delivery a push endpoint gets, signed per [Standard Webhooks](https://www.standardwebhooks.com) with a `whsec_` secret (`--sign`, `BRIEFKASTEN_FORWARD_SECRET`, or one the listener makes and prints once), so the server checks it with `verifyWebhook`. `--as raw` posts the event itself, unsigned.
+
+```bash
+briefkasten listen --project acme-shop --forward-to http://localhost:3000/webhooks/briefkasten
+```
+
+`briefkasten.forward.json` names several targets, each with its own `match` globs, secret, headers and timeout. While forwarding, delivery receipts are on: a 2xx from every target is the event's `done`, and the gateway redelivers a failure. Targets are on the loopback unless `--allow-private`. See the skill's "Forward to a local server" for the whole of it.
 
 ### The agent skill
 
@@ -580,7 +590,7 @@ Events are kept for the retention period, three days by default (`limits.retenti
 | [`@briefkasten/cloudflare`](packages/briefkasten-cloudflare)                 | The gateway on Cloudflare Workers, with a Durable Object for each tenant                            |
 | [`@briefkasten/presets`](packages/briefkasten-presets)                       | The provider presets (Stripe, Slack, GitLab, Shopify, …), and `ADAPTERS`, every built-in adapter    |
 | [`@briefkasten/adapter-github`](packages/briefkasten-adapter-github)         | GitHub: typed events, delivery builders, and API actions                                            |
-| [`@briefkasten/adapter-linear`](packages/briefkasten-adapter-linear)         | Linear: issues and Agent Session events                                                             |
+| [`@briefkasten/adapter-linear`](packages/briefkasten-adapter-linear)         | Linear: issues, their comments and attachments, and Agent Session events                            |
 | [`@briefkasten/adapter-sentry`](packages/briefkasten-adapter-sentry)         | Sentry: issues, errors and alerts                                                                   |
 | [`@briefkasten/adapter-posthog`](packages/briefkasten-adapter-posthog)       | PostHog: error tracking alerts                                                                      |
 | [`@briefkasten/adapter-nightwatch`](packages/briefkasten-adapter-nightwatch) | Laravel Nightwatch: issue webhooks                                                                  |

@@ -11,6 +11,10 @@
  * the endpoint id), the `{ type, timestamp, data }` payload, a retry with the same `webhook-id`
  * after a failed attempt, and `410 Gone` disabling the endpoint until it is enabled, its events
  * held and then delivered.
+ *
+ * A listener's forward (`briefkasten listen --forward-to`) sends the same delivery, so
+ * {@link forwardDeliveryProblems} holds one of its requests to the same checks, without the `v2a`
+ * signature (a listener has no gateway key) and with the `x-briefkasten-*` headers it adds.
  */
 
 /** A test-only key as the scenario writes it: its prefix and the base64 of its bytes. */
@@ -161,13 +165,28 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** What one POSTed delivery should be. */
+export interface ExpectedDelivery {
+  readonly url: string;
+  /** The event's id: the `webhook-id`, and `data.id`. */
+  readonly id: string;
+  /** The event's target: `data.target`. */
+  readonly target: string;
+  /** The payload's `type`: `<source>.<event>`. */
+  readonly type: string;
+  /** Now on the sender's clock, epoch ms: the `webhook-timestamp` is within 5 s of it. */
+  readonly now: number;
+  /** Each of them must verify a `v1` signature. */
+  readonly secrets: readonly string[];
+  /** The gateway's key and endpoint id a `v2a` signature must verify with; none for a forward. */
+  readonly signedBy?: { readonly publicKey: string; readonly endpointId: string };
+  /** Headers that must have exactly these values. */
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
 /** The payload's problem, if any: `{ type, timestamp, data }` with the event as `data`. */
-function payloadProblem(
-  runtime: PushRuntime,
-  request: PushRequest,
-  id: string,
-  target: string,
-): string | undefined {
+function payloadProblem(expected: ExpectedDelivery, request: PushRequest): string | undefined {
+  const { id, target } = expected;
   let payload: unknown;
   try {
     payload = JSON.parse(request.body);
@@ -185,8 +204,8 @@ function payloadProblem(
   if (keys !== "data,timestamp,type") {
     return `the body has the keys ${keys}, not data, timestamp and type`;
   }
-  if (type !== runtime.type) {
-    return `the type is ${String(type)}, not ${runtime.type}`;
+  if (type !== expected.type) {
+    return `the type is ${String(type)}, not ${expected.type}`;
   }
   if (typeof timestamp !== "string" || Number.isNaN(Date.parse(timestamp))) {
     return `the timestamp ${String(timestamp)} is not a date`;
@@ -198,17 +217,24 @@ function payloadProblem(
   return undefined;
 }
 
-/** The problems of the POST of the event `id` with `target`: its request, signatures and body. */
-async function requestProblems(
-  runtime: PushRuntime,
+/** The problems of one POSTed delivery: its request, headers, signatures and body. */
+async function deliveryProblems(
+  verify: PushVerify,
   request: PushRequest,
-  id: string,
-  target: string,
+  expected: ExpectedDelivery,
 ): Promise<string[]> {
   const problems: string[] = [];
-  const at = `the POST of ${target}`;
-  if (request.method !== "POST" || request.url !== PUSH_ENDPOINT.url) {
-    problems.push(`${at} is ${request.method} ${request.url}, not POST ${PUSH_ENDPOINT.url}`);
+  const at = `the POST of ${expected.target}`;
+  if (request.method !== "POST" || request.url !== expected.url) {
+    problems.push(`${at} is ${request.method} ${request.url}, not POST ${expected.url}`);
+  }
+  if (request.headers.get("webhook-id") !== expected.id) {
+    problems.push(`${at} has the webhook-id ${String(request.headers.get("webhook-id"))}`);
+  }
+  for (const [name, value] of Object.entries(expected.headers ?? {})) {
+    if (request.headers.get(name) !== value) {
+      problems.push(`${at} has ${name}: ${String(request.headers.get(name))}, not ${value}`);
+    }
   }
   if (request.headers.get("content-type")?.startsWith("application/json") !== true) {
     problems.push(`${at} has the content type ${String(request.headers.get("content-type"))}`);
@@ -216,28 +242,93 @@ async function requestProblems(
   const timestamp = Number(request.headers.get("webhook-timestamp"));
   if (
     !Number.isInteger(timestamp) ||
-    Math.abs(timestamp - runtime.now() / MS_PER_SECOND) > TIMESTAMP_SLACK_SECONDS
+    Math.abs(timestamp - expected.now / MS_PER_SECOND) > TIMESTAMP_SLACK_SECONDS
   ) {
     problems.push(
       `${at} has the webhook-timestamp ${String(request.headers.get("webhook-timestamp"))}`,
     );
   }
-  const now = runtime.now();
-  for (const secret of PUSH_ENDPOINT.secrets) {
-    if (!(await runtime.verify(request.headers, request.body, { secrets: [secret], now })).ok) {
+  const { now, signedBy } = expected;
+  for (const secret of expected.secrets) {
+    if (!(await verify(request.headers, request.body, { secrets: [secret], now })).ok) {
       problems.push(`${at} does not verify with the live secret ${secret.slice(0, 12)}…`);
     }
   }
-  const signed = await runtime.verify(request.headers, request.body, {
-    publicKeys: [PUSH_SIGNING_KEY.publicKey],
-    endpointId: PUSH_ENDPOINT.id,
-    now,
-  });
-  if (!signed.ok) {
-    problems.push(`${at} has no v2a signature by the gateway's key for ${PUSH_ENDPOINT.id}`);
+  if (signedBy !== undefined) {
+    const signed = await verify(request.headers, request.body, {
+      publicKeys: [signedBy.publicKey],
+      endpointId: signedBy.endpointId,
+      now,
+    });
+    if (!signed.ok) {
+      problems.push(`${at} has no v2a signature by the gateway's key for ${signedBy.endpointId}`);
+    }
   }
-  const payload = payloadProblem(runtime, request, id, target);
+  const payload = payloadProblem(expected, request);
   return payload === undefined ? problems : [...problems, `${at}: ${payload}`];
+}
+
+/** The problems of the push of the event `id` with `target` to {@link PUSH_ENDPOINT}. */
+function requestProblems(
+  runtime: PushRuntime,
+  request: PushRequest,
+  id: string,
+  target: string,
+): Promise<string[]> {
+  return deliveryProblems(runtime.verify, request, {
+    url: PUSH_ENDPOINT.url,
+    id,
+    target,
+    type: runtime.type,
+    now: runtime.now(),
+    secrets: PUSH_ENDPOINT.secrets,
+    signedBy: { publicKey: PUSH_SIGNING_KEY.publicKey, endpointId: PUSH_ENDPOINT.id },
+  });
+}
+
+/** An event as a listener forwards it: what the forwarded request's body and headers say. */
+export interface ForwardedEvent {
+  readonly id: string;
+  readonly project: string;
+  readonly source: string;
+  readonly target: string;
+  readonly event: string;
+}
+
+/**
+ * The problems of a listener's forward of `event` to `url` by the forward named `forward`: the
+ * delivery a push endpoint gets (request, `v1` signatures with every secret, payload), plus the
+ * `x-briefkasten-*` headers naming the event and the forward. None when it is right.
+ */
+export function forwardDeliveryProblems(
+  verify: PushVerify,
+  request: PushRequest,
+  expected: {
+    readonly url: string;
+    readonly forward: string;
+    readonly event: ForwardedEvent;
+    /** The payload's `type`, as the sender's `webhookType` makes it. */
+    readonly type: string;
+    readonly now: number;
+    readonly secrets: readonly string[];
+  },
+): Promise<string[]> {
+  const { event } = expected;
+  return deliveryProblems(verify, request, {
+    url: expected.url,
+    id: event.id,
+    target: event.target,
+    type: expected.type,
+    now: expected.now,
+    secrets: expected.secrets,
+    headers: {
+      "x-briefkasten-source": event.source,
+      "x-briefkasten-event": event.event,
+      "x-briefkasten-project": event.project,
+      "x-briefkasten-target": event.target,
+      "x-briefkasten-forward": expected.forward,
+    },
+  });
 }
 
 /** The problems of the requests from `from` on: one POST of each event of `expected`. */

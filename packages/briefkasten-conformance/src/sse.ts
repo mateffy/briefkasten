@@ -23,6 +23,10 @@ export function sseConnection(response: ServerResponse): Connection {
   response.writeHead(200, SSE_HEADERS);
   response.flushHeaders();
   let open = true;
+  // The last frame written, settled once the answer handed it to the socket: a drop waits for it.
+  // An answer can hold a frame itself (its socket not ready yet), where the socket's own buffer
+  // does not show it, and a FIN before it reached the socket left the client with nothing.
+  let written: Promise<void> = Promise.resolve();
   const ended = new Promise<void>((resolve) => {
     response.once("close", () => {
       open = false;
@@ -33,7 +37,11 @@ export function sseConnection(response: ServerResponse): Connection {
     transport: "sse",
     send: (outgoing) => {
       if (open) {
-        response.write(sseFrame(outgoing));
+        written = new Promise((resolve) => {
+          response.write(sseFrame(outgoing), () => {
+            resolve();
+          });
+        });
       }
     },
     close: () => {
@@ -43,7 +51,7 @@ export function sseConnection(response: ServerResponse): Connection {
       response.end();
     },
     drop: () => {
-      dropSocket(response.req.socket);
+      void written.then(() => dropSocket(response.req.socket));
     },
     ended,
     isOpen: () => open,

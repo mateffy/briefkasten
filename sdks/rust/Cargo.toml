@@ -1,6 +1,6 @@
 [package]
 name = "briefkasten"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.88"
 description = "The briefkasten client: receive verified webhook events from a briefkasten gateway over a WebSocket or SSE, with delivery receipts."

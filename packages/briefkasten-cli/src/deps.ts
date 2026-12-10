@@ -56,6 +56,13 @@ export interface Deps {
   readonly cwd: string;
   readonly home: string;
   readonly fetch: (request: Request) => Promise<Response>;
+  /** The addresses a host name resolves to; none when it does not resolve. */
+  readonly resolve: (host: string) => Promise<readonly string[]>;
+  /**
+   * Calls `changed` once a file has been written or replaced and has settled (a burst of writes
+   * is one change); the function it returns stops watching.
+   */
+  readonly watch: (path: string, changed: () => void) => () => void;
   /** Opens a WebSocket (`--transport websocket`). */
   readonly connect: SocketConnector;
   readonly openLocal: OpenLocal;

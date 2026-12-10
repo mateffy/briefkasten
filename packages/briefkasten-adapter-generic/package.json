@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/adapter-generic",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Generic adapter for briefkasten: any authenticated POST becomes an event",
   "keywords": [
     "adapter",

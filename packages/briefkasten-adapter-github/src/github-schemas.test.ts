@@ -6,15 +6,20 @@ describe("github event schemas", () => {
     expect(Object.keys(events).toSorted()).toEqual([
       "check_run",
       "check_suite",
+      "create",
+      "delete",
       "issue_comment",
       "issues",
+      "label",
       "ping",
       "pull_request",
       "pull_request_review",
       "pull_request_review_comment",
       "pull_request_review_thread",
       "push",
+      "release",
       "status",
+      "sub_issues",
       "workflow_run",
     ]);
     expect(eventTable["push"]).toBe(pushSchema);

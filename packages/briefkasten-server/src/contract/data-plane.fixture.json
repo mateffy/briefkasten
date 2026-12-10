@@ -777,6 +777,83 @@
       }
     },
     {
+      "name": "enableEndpoint",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/subscribers/hooks/endpoint/enable",
+        "tenant": "t_hyc93ahxacw4",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "enabled": false,
+          "endpoint": {
+            "id": "ep_h00ks00000000000",
+            "url": "https://app.example.com/webhooks/briefkasten",
+            "status": "active",
+            "disabledReason": null,
+            "disabledAt": null,
+            "liveSecrets": 1,
+            "publicKey": null
+          }
+        }
+      }
+    },
+    {
+      "name": "enableEndpoint.missing",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/subscribers/my-server/endpoint/enable",
+        "tenant": "t_hyc93ahxacw4",
+        "body": {}
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "error": {
+            "code": "not_found",
+            "message": "subscriber my-server has no endpoint"
+          }
+        }
+      }
+    },
+    {
+      "name": "verifyEndpoint",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/subscribers/hooks/endpoint/verify",
+        "tenant": "t_hyc93ahxacw4",
+        "body": {}
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "verified": true,
+          "status": 200,
+          "error": null
+        }
+      }
+    },
+    {
+      "name": "verifyEndpoint.missing",
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/subscribers/my-server/endpoint/verify",
+        "tenant": "t_hyc93ahxacw4",
+        "body": {}
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "error": {
+            "code": "not_found",
+            "message": "subscriber my-server has no endpoint"
+          }
+        }
+      }
+    },
+    {
       "name": "deadLetters",
       "request": {
         "method": "GET",

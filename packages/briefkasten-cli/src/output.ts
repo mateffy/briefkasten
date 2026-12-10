@@ -9,6 +9,9 @@ export function codeOf(error: unknown): string {
   return "error";
 }
 
+/** A status line on stderr: its type and fields as JSON, or a sentence with `--format text`. */
+export type Notice = (type: string, words: string, fields?: Record<string, unknown>) => void;
+
 /**
  * Runs a command's work; a failure is printed (`error: …`, or `{ "error": { code, message,
  * details? } }` with `--json`) and the process ends with exit code 1, never with a stack trace.

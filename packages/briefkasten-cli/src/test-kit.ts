@@ -62,6 +62,10 @@ export interface Harness {
   readonly sockets: FakeSockets;
   /** The `--timeout` signals the code asked for: abort one to make its time run out. */
   readonly timeouts: { readonly ms: number; readonly controller: AbortController }[];
+  /** What a host name resolves to; a name not here does not resolve. */
+  readonly hosts: Record<string, readonly string[]>;
+  /** The files the code watches: call `changed` to say one changed. */
+  readonly watchers: { readonly path: string; readonly changed: () => void; stopped: boolean }[];
 }
 
 /** The fake local gateway: checks each answer against the operation's schema, as a real one would. */
@@ -106,6 +110,8 @@ export async function harness(env: Record<string, string | undefined> = {}): Pro
   const clock = { now: 1_000_000, draws: 0 };
   const input: string[] = [];
   const timeouts: Harness["timeouts"] = [];
+  const hosts: Harness["hosts"] = { localhost: ["127.0.0.1", "::1"] };
+  const watchers: Harness["watchers"] = [];
   const instance: ServedInstance = {
     main: { port: 3000, host: "127.0.0.1" },
     webhooks: { port: 8443, host: "::" },
@@ -147,6 +153,14 @@ export async function harness(env: Record<string, string | undefined> = {}): Pro
         { error: { code: "not_found", message: `no route ${request.method} ${request.url}` } },
         404,
       );
+    },
+    resolve: (host) => Promise.resolve(hosts[host] ?? []),
+    watch: (path, changed) => {
+      const watcher = { path, changed, stopped: false };
+      watchers.push(watcher);
+      return () => {
+        watcher.stopped = true;
+      };
     },
     connect: (url, protocols) => {
       sockets.opened.push({ url, protocols });
@@ -205,6 +219,8 @@ export async function harness(env: Record<string, string | undefined> = {}): Pro
     input,
     sockets,
     timeouts,
+    hosts,
+    watchers,
   };
 }
 

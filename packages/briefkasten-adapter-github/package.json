@@ -1,6 +1,6 @@
 {
   "name": "@briefkasten/adapter-github",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "GitHub adapter for briefkasten: HMAC-verified webhooks, typed events and API actions",
   "keywords": [
     "adapter",

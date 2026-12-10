@@ -4,6 +4,7 @@ import {
   PUSH_POLICY,
   PUSH_RETRY_SECONDS,
   PUSH_SIGNING_KEY,
+  forwardDeliveryProblems,
   pushDeliveryProblems,
   pushEndpoint,
   type PushEndpoint,
@@ -305,5 +306,73 @@ describe("the push delivery scenario", () => {
       endpoint,
     );
     expect(problems).toEqual(["once enabled the endpoint is disabled"]);
+  });
+});
+
+describe("a listener's forward", () => {
+  const event = {
+    id: "e1",
+    project: "acme-shop",
+    source: "shop",
+    target: "acme/shop:pull:1",
+    event: "pull_request.opened",
+  };
+  const expected = {
+    url: "http://127.0.0.1:3000/hooks",
+    forward: "default",
+    event,
+    type: "shop.pull_request.opened",
+    now: T0,
+    secrets: [PUSH_ENDPOINT.secrets[0]],
+  };
+  function forwarded(overrides: Readonly<Record<string, string>> = {}): {
+    method: string;
+    url: string;
+    headers: Headers;
+    body: string;
+  } {
+    return {
+      method: "POST",
+      url: expected.url,
+      headers: new Headers({
+        "content-type": "application/json",
+        "webhook-id": "e1",
+        "webhook-timestamp": String(T0 / 1000),
+        "webhook-signature": `v1,${PUSH_ENDPOINT.secrets[0]}`,
+        "x-briefkasten-source": "shop",
+        "x-briefkasten-event": "pull_request.opened",
+        "x-briefkasten-project": "acme-shop",
+        "x-briefkasten-target": "acme/shop:pull:1",
+        "x-briefkasten-forward": "default",
+        ...overrides,
+      }),
+      body: JSON.stringify({
+        type: "shop.pull_request.opened",
+        timestamp: "2026-12-08T10:00:00.000Z",
+        data: { id: "e1", target: "acme/shop:pull:1" },
+      }),
+    };
+  }
+
+  it("passes the push endpoint's delivery with the forward's headers, without a v2a", async () => {
+    expect(await forwardDeliveryProblems(verify, forwarded(), expected)).toEqual([]);
+  });
+
+  it("finds a wrong webhook-id, a missing x-briefkasten header and a bad signature", async () => {
+    expect(
+      await forwardDeliveryProblems(
+        verify,
+        forwarded({
+          "webhook-id": "e2",
+          "x-briefkasten-forward": "other",
+          "webhook-signature": "v1,nope",
+        }),
+        expected,
+      ),
+    ).toEqual([
+      "the POST of acme/shop:pull:1 has the webhook-id e2",
+      "the POST of acme/shop:pull:1 has x-briefkasten-forward: other, not default",
+      `the POST of acme/shop:pull:1 does not verify with the live secret ${PUSH_ENDPOINT.secrets[0].slice(0, 12)}…`,
+    ]);
   });
 });

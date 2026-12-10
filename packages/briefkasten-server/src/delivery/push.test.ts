@@ -9,13 +9,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { hanging, offlinePush } from "../test/dispatch-kit";
 import { T0 } from "../test/store-contract";
-import {
-  challengeEndpoint,
-  pushEvent,
-  pushRefusal,
-  retryAfterSeconds,
-  type PushDeps,
-} from "./push";
+import { challengeEndpoint, pushEvent, pushRefusal, type PushDeps } from "./push";
 
 const SECRET = `whsec_${btoa("s".repeat(32))}`;
 const OLD = `whsec_${btoa("o".repeat(32))}`;
@@ -237,15 +231,6 @@ describe("pushRefusal", () => {
     expect(await pushRefusal(resolving([]), "http://app.example.com")).toBe(
       "an endpoint is an https URL",
     );
-  });
-});
-
-describe("retryAfterSeconds", () => {
-  it("reads seconds and dates, and nothing else", () => {
-    expect(retryAfterSeconds(null, T0)).toBeUndefined();
-    expect(retryAfterSeconds(" 7 ", T0)).toBe(7);
-    expect(retryAfterSeconds(new Date(T0 - 5000).toUTCString(), T0)).toBe(0);
-    expect(retryAfterSeconds("soon", T0)).toBeUndefined();
   });
 });
 

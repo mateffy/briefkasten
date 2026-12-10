@@ -4,9 +4,16 @@ The notable changes to `@briefkasten/adapter-posthog`. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Every briefkasten package, in every
 language, shares one version: a release of one is a release of all.
 
-## [0.5.0] - 2026-12-09
+## [0.6.0] - 2026-12-10
 
 Nothing changed. This release keeps the version in step with the other briefkasten packages.
+
+## [0.5.0] - 2026-12-09
+
+### Changed
+
+- PostHog's Standard Webhooks signature is verified with the spec's `standard-webhooks` scheme,
+  which also refuses a `webhook-id` it has seen.
 
 ## [0.4.0] - 2026-12-07
 

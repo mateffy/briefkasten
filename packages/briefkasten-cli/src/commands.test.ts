@@ -20,6 +20,7 @@ describe("catalogueOf", () => {
           },
           quiet: { type: "boolean", default: true },
           json: { type: "boolean", description: "JSON" },
+          ack: { type: "boolean", description: "Ack", negativeDescription: "No receipts" },
         }),
     });
     const root = defineCommand({
@@ -43,6 +44,8 @@ describe("catalogueOf", () => {
             { name: "quiet", type: "boolean", description: "" },
             { name: "no-quiet", type: "boolean", description: "" },
             { name: "json", type: "boolean", description: "JSON" },
+            { name: "ack", type: "boolean", description: "Ack" },
+            { name: "no-ack", type: "boolean", description: "No receipts" },
           ],
           subcommands: [],
         },

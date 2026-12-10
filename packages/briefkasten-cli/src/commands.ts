@@ -23,8 +23,8 @@ export interface CatalogueCommand {
   readonly description: string;
   readonly positionals: readonly CatalogueArg[];
   /**
-   * The flags, without the dashes. A switch that is on by default is listed by its negation too
-   * (`no-wait`), the way it is given.
+   * The flags, without the dashes. A switch that is on by default, or that says what its negation
+   * means, is listed by its negation too (`no-wait`, `no-ack`), the way it is given.
    */
   readonly flags: readonly CatalogueFlag[];
   readonly subcommands: readonly CatalogueCommand[];
@@ -66,7 +66,7 @@ export async function catalogueOf(name: string, definition: CommandDef): Promise
       positionals.push({ name: arg, description });
     } else if (def.type === "boolean") {
       flags.push({ name: arg, type: "boolean", description });
-      if (def.default === true) {
+      if (def.default === true || def.negativeDescription !== undefined) {
         flags.push({
           name: `no-${arg}`,
           type: "boolean",

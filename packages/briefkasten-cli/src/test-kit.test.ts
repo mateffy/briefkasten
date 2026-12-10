@@ -45,4 +45,18 @@ describe("the test kit", () => {
     }
     expect(lines).toEqual(["line"]);
   });
+
+  it("fakes name lookups and file watchers", async () => {
+    const h = await harness();
+    expect(await h.deps.resolve("localhost")).toEqual(["127.0.0.1", "::1"]);
+    expect(await h.deps.resolve("nowhere.example")).toEqual([]);
+    let changes = 0;
+    const stop = h.deps.watch("/x/briefkasten.forward.json", () => {
+      changes += 1;
+    });
+    h.watchers[0]?.changed();
+    expect(changes).toBe(1);
+    stop();
+    expect(h.watchers[0]?.stopped).toBe(true);
+  });
 });

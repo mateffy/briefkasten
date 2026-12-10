@@ -201,6 +201,9 @@ export interface LinearEnvelope {
 export const events = {
   agent_session: z.object({}).passthrough(),
   issue: z.object({}).passthrough(),
+  comment: z.object({}).passthrough(),
+  attachment: z.object({}).passthrough(),
+  issue_relation: z.object({}).passthrough(),
 };
 
 export type LinearAgentSessionEvent = z.infer<typeof agentSessionEventSchema>;

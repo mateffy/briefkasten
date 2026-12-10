@@ -8,13 +8,25 @@ describe("the package surface", () => {
     expect(adapter.preset).toBe(linearPreset);
     expect(typeof refineDelivery).toBe("function");
     expect(typeof toLinearEvent).toBe("function");
-    expect(Object.keys(events)).toEqual(["agent_session", "issue"]);
+    expect(Object.keys(events)).toEqual([
+      "agent_session",
+      "issue",
+      "comment",
+      "attachment",
+      "issue_relation",
+    ]);
   });
 
   it("builds a binding whose id and event table a config can rely on", () => {
     const binding = linear({ secrets: ["secret"] });
     expect(binding.id).toBe("linear");
     expect(binding.secrets).toEqual([{ value: "secret", expiresAt: null }]);
-    expect(Object.keys(binding.events)).toEqual(["agent_session", "issue"]);
+    expect(Object.keys(binding.events)).toEqual([
+      "agent_session",
+      "issue",
+      "comment",
+      "attachment",
+      "issue_relation",
+    ]);
   });
 });

@@ -1,6 +1,9 @@
 import { openLocal, serveInstance } from "@briefkasten/server/node";
 import { webSocketConnector } from "briefkasten";
+import { lookup } from "node:dns/promises";
+import { watch } from "node:fs";
 import { homedir } from "node:os";
+import { basename, dirname } from "node:path";
 import { createInterface } from "node:readline";
 import type { Deps, OpenLocal, ServeInstance } from "./deps";
 import { readTermsKey, type TermsAnswer } from "./terms";
@@ -94,6 +97,42 @@ export function pause(ms: number, abort?: AbortSignal): Promise<void> {
   });
 }
 
+/** The addresses a host name resolves to, every family; none when it does not resolve. */
+export async function resolveHost(host: string): Promise<readonly string[]> {
+  try {
+    return (await lookup(host, { all: true })).map((each) => each.address);
+  } catch {
+    return [];
+  }
+}
+
+/** How long a watched file has to be still before its change counts. */
+export const WATCH_SETTLE_MS = 200;
+
+/**
+ * Watches a file through its directory, so an editor that saves by replacing the file (a new
+ * inode) is still seen; a burst of events within `settleMs` is one change.
+ */
+export function watchFile(
+  path: string,
+  changed: () => void,
+  settleMs = WATCH_SETTLE_MS,
+): () => void {
+  const name = basename(path);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const watcher = watch(dirname(path), (_event, file) => {
+    if (file !== name) {
+      return;
+    }
+    clearTimeout(timer);
+    timer = setTimeout(changed, settleMs);
+  });
+  return () => {
+    clearTimeout(timer);
+    watcher.close();
+  };
+}
+
 /** The parts of the process the CLI uses. */
 export interface ProcessLike {
   once(event: "SIGINT" | "SIGTERM", listener: () => void): unknown;
@@ -137,6 +176,8 @@ export function nodeDeps(options: {
     cwd: process.cwd(),
     home: homedir(),
     fetch: (request) => fetch(request),
+    resolve: (host) => resolveHost(host),
+    watch: (path, changed) => watchFile(path, changed),
     connect: webSocketConnector(),
     openLocal: options.openLocal,
     serveInstance: options.serveInstance,

@@ -42,6 +42,27 @@ across restarts, and `--prefetch <n>` holds fewer events at once. `briefkasten s
 <name>` shows a subscriber's instances, what each holds and its failure rate;
 `briefkasten dead-letters list|replay|drop` deals with the events whose attempts are used up.
 
+### Forward events to a local server
+
+`--forward-to` proxies the events to your own HTTP server instead of printing them:
+
+```bash
+briefkasten listen --project acme-shop --forward-to http://localhost:3000/webhooks/briefkasten
+```
+
+Each request is the delivery a push endpoint gets, signed per Standard Webhooks with a `whsec_`
+secret (`--sign`, `BRIEFKASTEN_FORWARD_SECRET`, or one the listener makes and prints once), so your
+server verifies it with the same `verifyWebhook` helper. `--as raw` posts the event itself,
+unsigned. `briefkasten.forward.json` beside you (or `--forwards-file <path>`; `--no-forwards`
+leaves it out) holds several targets with their own `match` globs, names, secrets, headers and
+timeouts, and is read again when it changes; `--forward-to` is one more, named `default`. Targets
+are on the loopback unless `--allow-private` (a public one is always allowed).
+
+Receipts are on when forwarding: a 2xx from every target is the event's `done`, anything else is
+`failed` and the gateway redelivers it. `--no-ack` retries in the listener instead (after 5 s,
+5 min and 30 min) and then drops the event, at most once. `--cursor <file>` keeps the last event's
+id, so a restart resumes after it. The skill's "Forward to a local server" has the details.
+
 ## From a script or an agent
 
 Sign in in two steps, without a terminal, and wait for one event:

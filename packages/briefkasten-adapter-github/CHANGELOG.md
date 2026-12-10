@@ -4,6 +4,14 @@ The notable changes to `@briefkasten/adapter-github`. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Every briefkasten package, in every
 language, shares one version: a release of one is a release of all.
 
+## [0.6.0] - 2026-12-10
+
+### Added
+
+- The `release`, `label`, `create`, `delete` and `sub_issues` deliveries are typed events with a
+  target of their own: `<repo>:release:<tag>`, `<repo>:label:<name>`, the ref in full for a branch
+  or tag made or deleted (`<repo>:refs/heads/<branch>`), and the parent issue for a sub-issue.
+
 ## [0.5.0] - 2026-12-09
 
 Nothing changed. This release keeps the version in step with the other briefkasten packages.

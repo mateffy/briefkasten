@@ -12,6 +12,7 @@ import {
   type Delivered,
 } from "briefkasten";
 import type { CommandDef } from "citty";
+import { z } from "zod";
 import {
   credentialsOf,
   givenToken,
@@ -22,7 +23,10 @@ import {
 import type { Deps } from "./deps";
 import { eventLine, transportOf } from "./events";
 import { TARGET_ARGS, targetFlags, text, cliCommand } from "./ops";
-import { guarded } from "./output";
+import { readJson, writeJson } from "./files";
+import { forwardEvent, forwardSummary } from "./forward";
+import { forwardingFromFlags, type Forwarding } from "./forward-targets";
+import { guarded, type Notice } from "./output";
 import { resolveTarget } from "./targets";
 import { countOf, durationOf, sinceOf, type Since } from "./values";
 
@@ -36,9 +40,15 @@ import { countOf, durationOf, sinceOf, type Since } from "./values";
  * `--exec` command exits 0; any other exit is `failed`, with the exit code and the tail of its
  * stderr. A subscriber with receipts refuses a listener without `--ack`.
  *
+ * With `--forward-to` or a forwards file it is a proxy: each event is POSTed to HTTP targets
+ * (`./forward.ts`) instead of printed, receipts are on unless `--no-ack`, the file is read again
+ * when it changes, and the run ends with a summary line. `--cursor` keeps the last event's id in
+ * a file, so a restart resumes after it.
+ *
  * Standard output carries only the events (one JSON object per line, or one text line each).
  * Standard error carries the status lines: with the JSON format each is a JSON object with a
- * `type` (`ready`, `gap`, `error`, `timeout`), with the text format a `briefkasten: …` line.
+ * `type` (`ready`, `gap`, `error`, `timeout`; and `forward`, `dead`, `reload`, `summary` when
+ * forwarding), with the text format a `briefkasten: …` line.
  */
 
 /** The exit code of a listener whose `--timeout` ran out, as `timeout(1)` has it. */
@@ -140,6 +150,28 @@ export interface ListenOptions {
   readonly instance?: string | undefined;
   /** A lower prefetch than the subscriber's (`--prefetch`; 1 with `--once` or `--count`). */
   readonly prefetch?: number | undefined;
+  /** Forward the events to HTTP targets instead of printing them (`--forward-to`). */
+  readonly forwarding?: Forwarding | undefined;
+  /** A file the last handled event's id is kept in (`--cursor`). */
+  readonly cursor?: string | undefined;
+}
+
+/** What a cursor file holds: the id of the last event the listener handled. */
+const CursorFile = z.strictObject({ since: z.string().min(1) });
+
+/** The event id a cursor file says to resume after; nothing when there is no such file yet. */
+export async function cursorOf(path: string): Promise<string | undefined> {
+  const value = await readJson(path).catch((error: unknown) => {
+    throw new Error(`${path}: not JSON`, { cause: error });
+  });
+  if (value === undefined) {
+    return undefined;
+  }
+  const parsed = CursorFile.safeParse(value);
+  if (!parsed.success) {
+    throw new Error(`${path}: not a cursor file: it holds { "since": "<event id>" }`);
+  }
+  return parsed.data.since;
 }
 
 /** Streams events until the count is reached, the time runs out, or the person stops it. */
@@ -182,12 +214,30 @@ export async function listen(deps: Deps, options: ListenOptions): Promise<void> 
       });
     },
   });
+  const { forwarding, cursor } = options;
+  const watched = forwarding?.watched;
+  const unwatch =
+    watched === undefined
+      ? undefined
+      : deps.watch(watched.path, () => {
+          void watched.reload(notice);
+        });
   let seen = 0;
-  for await (const delivered of client.listen(...options.filters)) {
-    await handle(deps, delivered, options, notice);
-    seen += 1;
-    if (options.count !== undefined && seen >= options.count) {
-      return;
+  try {
+    for await (const delivered of client.listen(...options.filters)) {
+      await handle(deps, delivered, options, notice);
+      if (cursor !== undefined) {
+        await writeJson(cursor, { since: delivered.event.id }, CURSOR_MODE);
+      }
+      seen += 1;
+      if (options.count !== undefined && seen >= options.count) {
+        return;
+      }
+    }
+  } finally {
+    unwatch?.();
+    if (forwarding !== undefined) {
+      forwardSummary(forwarding, notice);
     }
   }
   if (timer?.aborted === true) {
@@ -196,12 +246,15 @@ export async function listen(deps: Deps, options: ListenOptions): Promise<void> 
   }
 }
 
+/** A cursor file's mode: only its owner reads it. */
+const CURSOR_MODE = 0o600;
+
 export function listenCommand(deps: Deps): CommandDef {
   return cliCommand({
     meta: {
       name: "listen",
       description:
-        "Stream events (or run a command for each). Events go to stdout; status lines (ready, gap, error, timeout) to stderr",
+        "Stream events, run a command for each, or forward them to HTTP targets. Without --exec or --forward-to, events go to stdout; status lines (ready, gap, error, timeout, forward) to stderr",
     },
     args: {
       ...TARGET_ARGS,
@@ -235,7 +288,9 @@ export function listenCommand(deps: Deps): CommandDef {
       ack: {
         type: "boolean",
         description:
-          "Send delivery receipts: done once printed or once --exec exits 0, failed (with the exit code and stderr's tail) otherwise",
+          "Send delivery receipts: done once printed, once --exec exits 0 or once every forward answered 2xx; failed (with why) otherwise. On by default when forwarding",
+        negativeDescription:
+          "When forwarding, send no receipts: retry a failed forward here a few times, then drop it (at most once)",
       },
       instance: {
         type: "string",
@@ -246,6 +301,50 @@ export function listenCommand(deps: Deps): CommandDef {
         type: "string",
         description: "At most this many events in flight (lower than the subscriber's)",
       },
+      cursor: {
+        type: "string",
+        description:
+          "A file that keeps the last handled event's id: a restart resumes after it (instead of --since)",
+      },
+      "forward-to": {
+        type: "string",
+        description:
+          "POST each event to this URL instead of printing it, signed per Standard Webhooks (implies --ack)",
+      },
+      "forwards-file": {
+        type: "string",
+        description: "The forwards file (default: ./briefkasten.forward.json when it is there)",
+      },
+      forwards: {
+        type: "boolean",
+        default: true,
+        description: "Forward to the targets in ./briefkasten.forward.json when it is there",
+        negativeDescription: "Leave out a ./briefkasten.forward.json that is there",
+      },
+      as: {
+        type: "string",
+        description:
+          "standard-webhooks (default: a signed push-shaped delivery) or raw (the event, unsigned)",
+      },
+      sign: {
+        type: "string",
+        description:
+          "The whsec_ secret a standard-webhooks forward is signed with (default BRIEFKASTEN_FORWARD_SECRET, else a new one, printed once)",
+      },
+      "forward-timeout": {
+        type: "string",
+        description: "How long one forwarded request may take (30s, default; at most 1h)",
+      },
+      "allow-private": {
+        type: "boolean",
+        description:
+          "Allow a forward to a private, tailnet or link-local target (default: loopback or public only)",
+      },
+      verbose: {
+        type: "boolean",
+        description: "One line per attempt, with the URL and the answer",
+      },
+      quiet: { type: "boolean", description: "No per-forward line: only errors and a gap" },
     },
     run: async ({ args }) => {
       const record = recordOf(args);
@@ -260,8 +359,14 @@ export function listenCommand(deps: Deps): CommandDef {
           throw new Error("--once is --count 1: give one of them");
         }
         const timeout = text(record, "timeout");
-        const since = text(record, "since");
-        const ack = record["ack"] === true;
+        const given = text(record, "since");
+        const cursor = text(record, "cursor");
+        if (given !== undefined && cursor !== undefined) {
+          throw new Error("--since and --cursor both say where to start: give one");
+        }
+        const forwarding = await forwardingFromFlags(deps, record);
+        // Forwarding takes part in receipts unless --no-ack: a 2xx is what makes an event done.
+        const ack = forwarding === undefined ? record["ack"] === true : !forwarding.noAck;
         const count = counted ?? (record["once"] === true ? 1 : undefined);
         const instance = instanceId(text(record, "instance"), deps.env);
         const prefetch = countOf(text(record, "prefetch"), "prefetch", "events");
@@ -275,14 +380,18 @@ export function listenCommand(deps: Deps): CommandDef {
           project: text(record, "project"),
           transport: transportOf(text(record, "transport") ?? (ack ? "auto" : undefined)),
           since:
-            since === undefined
-              ? undefined
-              : await startOf(deps, flags, sinceOf(since, deps.now())),
+            given === undefined
+              ? cursor === undefined
+                ? undefined
+                : await cursorOf(cursor)
+              : await startOf(deps, flags, sinceOf(given, deps.now())),
           count,
           timeoutMs: timeout === undefined ? undefined : durationOf(timeout, "timeout"),
           exec: text(record, "exec"),
           plain: text(record, "format") === "text",
           ack,
+          forwarding,
+          cursor,
           instance,
           // With --ack, a listener that stops after some events takes one at a time: none is
           // left to time out. Without it the stream is as it always was.
@@ -293,17 +402,18 @@ export function listenCommand(deps: Deps): CommandDef {
   });
 }
 
-/** Says how a command run for an event went, as a status line. */
-type Notice = (type: string, words: string, fields?: Record<string, unknown>) => void;
-
 /** Prints an event or runs the command for it; with `--ack`, the outcome is its receipt. */
 async function handle(
   deps: Deps,
   delivered: Delivered<BriefkastenEvent>,
-  options: Pick<ListenOptions, "exec" | "plain">,
+  options: Pick<ListenOptions, "exec" | "plain" | "forwarding">,
   notice: Notice,
 ): Promise<void> {
   const { event } = delivered;
+  if (options.forwarding !== undefined) {
+    await forwardEvent(deps, options.forwarding, delivered, notice);
+    return;
+  }
   const command = options.exec;
   if (command === undefined) {
     deps.io.out(options.plain ? eventLine(event) : JSON.stringify(event));

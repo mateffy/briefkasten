@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  ANSWER_HEAD_BYTES,
   PUSH_DELIVERY,
   PUSH_RECEIPTS,
+  deliveryAnswer,
   endpointUrlRefusal,
+  loopbackAddress,
   newEndpointId,
   privateAddress,
+  retryAfterSeconds,
   webhookPayload,
   webhookType,
 } from "./endpoint";
@@ -96,6 +100,37 @@ describe("privateAddress", () => {
   });
 });
 
+describe("loopbackAddress", () => {
+  it.each([
+    "127.0.0.1",
+    "127.9.8.7",
+    "[::1]",
+    "::1",
+    "::ffff:127.0.0.1",
+    "::ffff:7f00:1",
+    "localhost",
+    "localhost.",
+  ])("is true for %s", (host) => {
+    expect(loopbackAddress(host)).toBe(true);
+  });
+
+  it.each([
+    "10.0.0.1",
+    "192.168.1.1",
+    "100.94.70.1",
+    "8.8.8.8",
+    "fd00::1",
+    "fe80::1",
+    "::ffff:10.0.0.1",
+    "::ffff:808:808",
+    "printer.local",
+    "db.internal",
+    "app.example.com",
+  ])("is false for %s", (host) => {
+    expect(loopbackAddress(host)).toBe(false);
+  });
+});
+
 describe("endpointUrlRefusal", () => {
   it("takes any http(s) URL on a self-hosted instance", () => {
     expect(endpointUrlRefusal("http://localhost:3000/hook", "single")).toBeUndefined();
@@ -119,5 +154,105 @@ describe("endpointUrlRefusal", () => {
     expect(endpointUrlRefusal("ftp://app.example.com/hook", "single")).toBe(
       "an endpoint is an http or https URL",
     );
+  });
+});
+
+const T0 = 1_767_000_000_000;
+
+describe("retryAfterSeconds", () => {
+  it("reads seconds and dates, and nothing else", () => {
+    expect(retryAfterSeconds(null, T0)).toBeUndefined();
+    expect(retryAfterSeconds(" 7 ", T0)).toBe(7);
+    expect(retryAfterSeconds(new Date(T0 + 9000).toUTCString(), T0)).toBe(9);
+    expect(retryAfterSeconds(new Date(T0 - 5000).toUTCString(), T0)).toBe(0);
+    expect(retryAfterSeconds("soon", T0)).toBeUndefined();
+  });
+});
+
+/** A body that gives `chunks` and then, if asked, breaks off. */
+function streamed(chunks: readonly string[], breaks = false): ReadableStream<Uint8Array> {
+  const queue = chunks.map((chunk) => new TextEncoder().encode(chunk));
+  return new ReadableStream({
+    pull(controller) {
+      const next = queue.shift();
+      if (next !== undefined) {
+        controller.enqueue(next);
+      } else if (breaks) {
+        controller.error(new Error("reset"));
+      } else {
+        controller.close();
+      }
+    },
+  });
+}
+
+describe("deliveryAnswer", () => {
+  it("takes a 2xx as delivered and does not read its body", async () => {
+    const response = new Response("thanks", { status: 202 });
+    expect(await deliveryAnswer(response, T0)).toEqual({
+      status: 202,
+      ok: true,
+      gone: false,
+      redirect: false,
+    });
+    expect(await deliveryAnswer(new Response(null, { status: 204 }), T0)).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it("says a failure's status, the start of its body, and a throttled answer's wait", async () => {
+    expect(
+      await deliveryAnswer(
+        new Response("slow down", { status: 429, headers: { "retry-after": "12" } }),
+        T0,
+      ),
+    ).toEqual({
+      status: 429,
+      ok: false,
+      gone: false,
+      redirect: false,
+      head: "slow down",
+      retryIn: 12,
+    });
+    expect(
+      await deliveryAnswer(
+        new Response("no", { status: 500, headers: { "retry-after": "12" } }),
+        T0,
+      ),
+    ).toEqual({ status: 500, ok: false, gone: false, redirect: false, head: "no" });
+    expect(await deliveryAnswer(new Response(null, { status: 410 }), T0)).toEqual({
+      status: 410,
+      ok: false,
+      gone: true,
+      redirect: false,
+    });
+    expect(
+      await deliveryAnswer(new Response(null, { status: 302, headers: { location: "/x" } }), T0),
+    ).toMatchObject({ redirect: true, ok: false });
+  });
+
+  it("reads no more of a long body than it keeps", async () => {
+    const pulled: string[] = [];
+    const chunk = "x".repeat(600);
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled.push(chunk);
+        controller.enqueue(new TextEncoder().encode(chunk));
+      },
+    });
+    const answer = await deliveryAnswer(new Response(body, { status: 500 }), T0);
+    expect(answer.head).toBe("x".repeat(ANSWER_HEAD_BYTES));
+    expect(pulled.length).toBeLessThan(5);
+  });
+
+  it("keeps what a body said before it broke off", async () => {
+    const answer = await deliveryAnswer(
+      new Response(streamed(["half"], true), { status: 502 }),
+      T0,
+    );
+    expect(answer.head).toBe("half");
+    expect(
+      (await deliveryAnswer(new Response(streamed([], true), { status: 502 }), T0)).head,
+    ).toBeUndefined();
   });
 });

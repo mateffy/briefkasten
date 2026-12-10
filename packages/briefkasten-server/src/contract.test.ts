@@ -1,5 +1,12 @@
 import { adapter as generic } from "@briefkasten/adapter-generic";
-import { canonicalJson, sha256Hex, toBase64Url, type DesiredConfig } from "briefkasten";
+import {
+  WEBHOOK_HEADERS,
+  canonicalJson,
+  challengeResponse,
+  sha256Hex,
+  toBase64Url,
+  type DesiredConfig,
+} from "briefkasten";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -21,11 +28,13 @@ const TestAnswer = z.object({ event: z.object({ id: z.string() }) });
 
 const FIXTURE = join(import.meta.dirname, "contract", "data-plane.fixture.json");
 /** The fixture's content (canonical JSON), the same in briefkasten cloud's copy and its test. */
-const FIXTURE_SHA256 = "883b59cbcb25e95caa46cb821cf5450b16e0c51c82f9669df562d477b8af47ba";
+const FIXTURE_SHA256 = "d357422af4cc0e39b4170d6a3fa01b2c82a0377c63f2775f548ec638b260053a";
 const TENANT = "t_hyc93ahxacw4";
 const ADMIN_TOKEN = "admin-token";
 const SUBSCRIBER_TOKEN = "bk_sub_0123456789abcdefghijABCDEFGHIJ0123456789";
 const WORKERS_TOKEN = "bk_sub_workers6789abcdefghijABCDEFGHIJ0123456789";
+/** The push subscriber's endpoint secret: a test value, the same in the fixture. */
+const HOOKS_SECRET = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
 const HOOKS_TOKEN = "bk_sub_hooks456789abcdefghijABCDEFGHIJ0123456789";
 /** A key for this test only: the private half is here so either side can sign the fixture again. */
 const TEST_SIGNING_KEY = "MC4CAQAwBQYDK2VwBCIEIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f";
@@ -141,7 +150,7 @@ async function desired(version: number, status: "active" | "suspended"): Promise
         endpoint: {
           id: "ep_h00ks00000000000",
           url: "https://app.example.com/webhooks/briefkasten",
-          secrets: [{ value: "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw", expiresAt: null }],
+          secrets: [{ value: HOOKS_SECRET, expiresAt: null }],
         },
         delivery: {
           mode: "one",
@@ -246,6 +255,42 @@ async function requests(): Promise<Omit<Exchange, "response">[]> {
     {
       name: "deliveryStatus.missing",
       request: { method: "GET", path: "/api/v1/subscribers/nobody/status", tenant: TENANT },
+    },
+    {
+      name: "enableEndpoint",
+      request: {
+        method: "POST",
+        path: "/api/v1/subscribers/hooks/endpoint/enable",
+        tenant: TENANT,
+        body: {},
+      },
+    },
+    {
+      name: "enableEndpoint.missing",
+      request: {
+        method: "POST",
+        path: "/api/v1/subscribers/my-server/endpoint/enable",
+        tenant: TENANT,
+        body: {},
+      },
+    },
+    {
+      name: "verifyEndpoint",
+      request: {
+        method: "POST",
+        path: "/api/v1/subscribers/hooks/endpoint/verify",
+        tenant: TENANT,
+        body: {},
+      },
+    },
+    {
+      name: "verifyEndpoint.missing",
+      request: {
+        method: "POST",
+        path: "/api/v1/subscribers/my-server/endpoint/verify",
+        tenant: TENANT,
+        body: {},
+      },
     },
     {
       name: "deadLetters",
@@ -364,6 +409,19 @@ describe("the data plane's contract with a control plane", () => {
       },
       tenants: [],
       adapters: [generic],
+      // The push subscriber's endpoint, offline: it answers the verification challenge with its
+      // secret, and every other POST with 204.
+      deps: {
+        outbound: async (request) => {
+          const challenge = request.headers.get(WEBHOOK_HEADERS.challenge);
+          if (challenge === null) return new Response(null, { status: 204 });
+          const proof = await challengeResponse({ secret: HOOKS_SECRET }, challenge);
+          return new Response("{}", {
+            status: 200,
+            headers: { [WEBHOOK_HEADERS.challengeResponse]: proof },
+          });
+        },
+      },
     });
     const sent: Exchange[] = [];
     let first = "";

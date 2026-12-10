@@ -1,9 +1,9 @@
 import { runCommand } from "citty";
-import { writeFile } from "node:fs/promises";
+import { chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { encodeWs } from "briefkasten";
 import { describe, expect, it } from "vitest";
-import { BEFORE_EVERYTHING, listenCommand, TIMED_OUT } from "./listen-command";
+import { BEFORE_EVERYTHING, cursorOf, listenCommand, TIMED_OUT } from "./listen-command";
 import { harness, json, on, type Harness } from "./test-kit";
 
 const EVENT = {
@@ -404,6 +404,39 @@ describe("listen", () => {
       ).toEqual(["done"]);
     });
 
+    it("forwards with receipts unless --no-ack: every target's 2xx is done, anything else failed", async () => {
+      const h = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+      const sent = socket(h);
+      const secret = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
+      h.routes.push(on("POST", "/hooks", () => json({ ok: true })));
+      await listen(h, ["--once", "--forward-to", "http://127.0.0.1:3000/hooks", "--sign", secret]);
+      const url = new URL(h.sockets.opened[0]?.url ?? "");
+      expect(url.searchParams.get("receipts")).toBe("1");
+      // One at a time when it stops after a count, as with --ack.
+      expect(url.searchParams.get("prefetch")).toBe("1");
+      expect(sent.filter((text) => text !== "ping").map((text) => JSON.parse(text))).toEqual([
+        {
+          type: "receipts",
+          receipts: [{ delivery: "dl_1", outcome: "done", durationMs: expect.any(Number) }],
+        },
+      ]);
+      const failing = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+      const nacked = socket(failing);
+      failing.routes.push(on("POST", "/hooks", () => new Response("down", { status: 503 })));
+      await listen(failing, [
+        "--once",
+        "--forward-to",
+        "http://127.0.0.1:3000/hooks",
+        "--sign",
+        secret,
+      ]);
+      const [receipts] = nacked.filter((text) => text !== "ping").map((text) => JSON.parse(text));
+      expect(receipts.receipts[0]).toMatchObject({
+        outcome: "failed",
+        error: { message: "forward default: HTTP 503: down" },
+      });
+    });
+
     it("ends for good when the subscriber needs receipts and the listener sends none", async () => {
       const h = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
       h.routes.push(
@@ -425,5 +458,218 @@ describe("listen", () => {
         "error: subscriber workers uses delivery receipts: connect with the SDK, or with `briefkasten listen --ack`",
       );
     });
+  });
+});
+
+/** The status lines' types, in order. */
+function kindsOf(h: Harness): string[] {
+  return statuses(h).map((line) =>
+    typeof line === "object" && line !== null && "type" in line ? String(line.type) : "",
+  );
+}
+
+describe("listen as a proxy", () => {
+  const TARGET = "http://127.0.0.1:3000/hooks";
+  const SECRET = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
+
+  it("posts the event to --forward-to instead of printing it, and says so", async () => {
+    const h = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+    streams(h);
+    h.routes.push(on("POST", "/hooks", () => json({ ok: true })));
+    await listen(h, ["--once", "--forward-to", TARGET, "--no-ack", "--sign", SECRET]);
+    expect(h.io.out).toEqual([]);
+    // --no-ack: no receipts, so the stream is the plain one.
+    expect(new URL(streamRequests(h)[0]?.url ?? "").searchParams.has("receipts")).toBe(false);
+    const forwarded = h.requests.filter((request) => new URL(request.url).pathname === "/hooks");
+    expect(forwarded).toHaveLength(1);
+    expect(forwarded[0]?.headers.get("webhook-id")).toBe("e1");
+    expect(forwarded[0]?.headers.get("webhook-signature")).toMatch(/^v1,/);
+    expect(kindsOf(h)).toEqual(["ready", "forward", "summary"]);
+    expect(statuses(h).at(-1)).toMatchObject({ type: "summary", seen: 1, forwarded: 1 });
+  });
+
+  it("makes a secret when --sign and BRIEFKASTEN_FORWARD_SECRET are absent, and prints it once", async () => {
+    const h = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+    streams(h);
+    h.routes.push(on("POST", "/hooks", () => json({ ok: true })));
+    await listen(h, ["--once", "--forward-to", TARGET, "--no-ack"]);
+    expect(h.io.err[0]).toContain("signing forwards with a new secret");
+    expect(h.io.err[0]).toContain("whsec_");
+  });
+
+  it("refuses two handlers, a signed raw forward, an unknown shape, and a missing file", async () => {
+    const exec = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+    await listen(exec, ["--forward-to", TARGET, "--exec", "echo hi"]);
+    expect(exec.io.exitCode).toBe(1);
+    expect(exec.io.err[0]).toBe(
+      "error: --forward-to and --exec are two ways to handle an event: give one",
+    );
+
+    const raw = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+    await listen(raw, ["--forward-to", TARGET, "--as", "raw", "--sign", "whsec_x"]);
+    expect(raw.io.err[0]).toBe("error: --as raw is not signed: use --as standard-webhooks");
+
+    const shape = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+    await listen(shape, ["--forward-to", TARGET, "--as", "signed"]);
+    expect(shape.io.err[0]).toBe("error: --as takes standard-webhooks or raw");
+
+    const missing = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+    await listen(missing, ["--forwards-file", join(missing.dir, "nope.json")]);
+    expect(missing.io.exitCode).toBe(1);
+    expect(missing.io.err[0]).toContain("nope.json: no such file");
+
+    const long = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+    await listen(long, ["--forward-to", TARGET, "--forward-timeout", "2h"]);
+    expect(long.io.err[0]).toBe("error: --forward-timeout is at most 1h");
+  });
+
+  it("refuses a forwarding flag when there is nothing to forward to", async () => {
+    for (const args of [["--as", "raw"], ["--quiet"], ["--allow-private"], ["--sign", SECRET]]) {
+      const h = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+      await listen(h, args);
+      expect(h.io.exitCode).toBe(1);
+      expect(h.io.err[0]).toBe(
+        `error: --${String(args[0]).slice(2)} is for forwarding: give --forward-to <url> or a forwards file (briefkasten.forward.json)`,
+      );
+    }
+  });
+
+  it("leaves out the file beside the person with --no-forwards, and reads the --forwards-file one", async () => {
+    const h = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+    streams(h);
+    await writeFile(
+      join(h.dir, "briefkasten.forward.json"),
+      JSON.stringify({ forwards: [{ name: "one", to: TARGET, secret: SECRET }] }),
+    );
+    await listen(h, ["--once", "--no-forwards"]);
+    expect(h.io.out).toEqual([JSON.stringify(EVENT)]);
+    expect(h.requests.filter((request) => request.method === "POST")).toEqual([]);
+
+    const named = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+    streams(named);
+    named.routes.push(on("POST", "/hooks", () => json({ ok: true })));
+    await writeFile(
+      join(named.dir, "elsewhere.json"),
+      JSON.stringify({ forwards: [{ name: "one", to: TARGET, as: "raw" }] }),
+    );
+    await listen(named, [
+      "--once",
+      "--no-ack",
+      "--forwards-file",
+      join(named.dir, "elsewhere.json"),
+    ]);
+    expect(named.io.out).toEqual([]);
+    expect(named.requests.filter((request) => request.method === "POST")).toHaveLength(1);
+  });
+
+  it("watches the forwards file while it runs, takes an edit, and stops watching at the end", async () => {
+    const h = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+    streams(h);
+    const path = join(h.dir, "briefkasten.forward.json");
+    await writeFile(path, JSON.stringify({ forwards: [{ name: "one", to: TARGET, as: "raw" }] }));
+    await chmod(path, 0o600);
+    h.routes.push(on("POST", "/hooks", () => json({ ok: true })));
+    await listen(h, ["--once", "--no-ack"]);
+    expect(h.watchers.map((watcher) => [watcher.path, watcher.stopped])).toEqual([[path, true]]);
+    await writeFile(path, JSON.stringify({ forwards: [{ name: "two", to: TARGET, as: "raw" }] }));
+    h.watchers[0]?.changed();
+    await expect.poll(() => kindsOf(h)).toContain("reload");
+  });
+
+  it("warns once when the forwards file holds secrets others can read", async () => {
+    const h = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+    streams(h);
+    const path = join(h.dir, "briefkasten.forward.json");
+    await writeFile(
+      path,
+      JSON.stringify({ forwards: [{ name: "one", to: TARGET, secret: SECRET }] }),
+    );
+    await chmod(path, 0o644);
+    h.routes.push(on("POST", "/hooks", () => json({ ok: true })));
+    await listen(h, ["--once", "--no-ack"]);
+    expect(h.io.err[0]).toBe(
+      `briefkasten: ${path} holds secrets and other users can read it: chmod 600 ${path}`,
+    );
+    expect(h.io.err.join("\n")).not.toContain(SECRET);
+  });
+
+  it("reads a forwards file with several targets, and forwards each event to all that match", async () => {
+    const h = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+    streams(h);
+    await writeFile(
+      join(h.dir, "briefkasten.forward.json"),
+      JSON.stringify({
+        forwards: [
+          { name: "one", to: TARGET, secret: SECRET, match: { source: "ci" } },
+          {
+            name: "two",
+            to: "http://127.0.0.1:3000/other",
+            secret: SECRET,
+            match: { source: "other" },
+          },
+        ],
+      }),
+    );
+    h.routes.push(on("POST", "/hooks", () => json({ ok: true })));
+    await listen(h, ["--once", "--no-ack"]);
+    expect(h.requests.filter((request) => request.method === "POST")).toHaveLength(1);
+  });
+});
+
+describe("listen as a proxy, with the environment's secret and a timeout", () => {
+  const TARGET = "http://127.0.0.1:3000/hooks";
+  const SECRET = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
+
+  it("takes the secret from BRIEFKASTEN_FORWARD_SECRET and the timeout from --forward-timeout", async () => {
+    const h = await harness({
+      BRIEFKASTEN_URL: URL_A,
+      BRIEFKASTEN_TOKEN: "tok",
+      BRIEFKASTEN_FORWARD_SECRET: SECRET,
+    });
+    streams(h);
+    h.routes.push(on("POST", "/hooks", () => json({ ok: true })));
+    await listen(h, ["--once", "--forward-to", TARGET, "--no-ack", "--forward-timeout", "5s"]);
+    expect(h.io.err[0]).not.toContain("new secret");
+    const forwarded = h.requests.filter((request) => new URL(request.url).pathname === "/hooks");
+    expect(forwarded).toHaveLength(1);
+    expect(h.timeouts.some((timeout) => timeout.ms === 5000)).toBe(true);
+  });
+
+  it("forwards a raw event when the file says so", async () => {
+    const h = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+    streams(h);
+    h.routes.push(on("POST", "/hooks", () => json({ ok: true })));
+    await listen(h, ["--once", "--forward-to", TARGET, "--as", "raw", "--no-ack"]);
+    const [forwarded] = h.requests.filter((request) => new URL(request.url).pathname === "/hooks");
+    expect(forwarded?.headers.get("webhook-signature")).toBeNull();
+    expect(await forwarded?.text()).toBe(JSON.stringify(EVENT));
+  });
+});
+
+describe("listen with a cursor", () => {
+  it("resumes after the event the cursor file names, and keeps the last event's id in it", async () => {
+    const h = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+    streams(h);
+    const cursor = join(h.dir, "cursor.json");
+    await listen(h, ["--once", "--cursor", cursor]);
+    expect(streamRequests(h)[0]?.headers.get("last-event-id")).toBeNull();
+    expect(JSON.parse(await readFile(cursor, "utf8"))).toEqual({ since: "e1" });
+
+    const again = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+    streams(again);
+    await listen(again, ["--once", "--cursor", cursor]);
+    expect(streamRequests(again)[0]?.headers.get("last-event-id")).toBe("e1");
+  });
+
+  it("refuses --since with --cursor, and a cursor file that is not one", async () => {
+    const both = await harness({ BRIEFKASTEN_URL: URL_A, BRIEFKASTEN_TOKEN: "tok" });
+    await listen(both, ["--since", "e0", "--cursor", join(both.dir, "c.json")]);
+    expect(both.io.err[0]).toBe("error: --since and --cursor both say where to start: give one");
+    const h = await harness();
+    const path = join(h.dir, "c.json");
+    await writeFile(path, "{nope");
+    await expect(cursorOf(path)).rejects.toThrow(`${path}: not JSON`);
+    await writeFile(path, JSON.stringify({ last: "e1" }));
+    await expect(cursorOf(path)).rejects.toThrow("not a cursor file");
   });
 });

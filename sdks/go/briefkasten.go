@@ -22,7 +22,7 @@ package briefkasten
 
 const (
 	// Version is this library's version, which every briefkasten package shares, in every language.
-	Version = "0.5.0"
+	Version = "0.6.0"
 	// ProtocolVersion is the briefkasten stream protocol this library speaks, and whose
 	// conformance scenarios it passes.
 	ProtocolVersion = "1.1"

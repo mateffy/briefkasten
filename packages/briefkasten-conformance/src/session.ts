@@ -78,20 +78,21 @@ export interface Session {
   close(): Promise<void>;
 }
 
-/** How long a dropped connection's socket may take to close before it is destroyed. */
-const DROP_MS = 1000;
+/**
+ * How long a dropped connection's socket may stay open after its FIN before it is destroyed: the
+ * client closes it once it has read what was sent. A destroy sends a reset, and a client that had
+ * not read yet (a busy event loop) loses what it had received, so this is only the fallback for
+ * a client that never closes; at 1 s a loaded CI runner lost whole batches.
+ */
+const DROP_MS = 10_000;
 
-/** Drops a connection's TCP socket once what was written left: see `Connection.drop`. */
+/**
+ * Drops a connection's TCP socket once what was written left: see `Connection.drop`. `end` sends
+ * the FIN after everything already written to the socket, so nothing has to wait for a drain.
+ */
 export function dropSocket(socket: Duplex): void {
-  const end = (): void => {
-    socket.end();
-    setTimeout(() => socket.destroy(), DROP_MS).unref();
-  };
-  if (socket.writableLength > 0) {
-    socket.once("drain", end);
-  } else {
-    end();
-  }
+  socket.end();
+  setTimeout(() => socket.destroy(), DROP_MS).unref();
 }
 
 /** A queue a step waits on, with a deadline. */

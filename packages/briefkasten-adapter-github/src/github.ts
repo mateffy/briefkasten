@@ -17,9 +17,13 @@ import {
   events,
   issueCommentEventSchema,
   issuesEventSchema,
+  labelEventSchema,
   pullRequestSchema,
   pushSchema,
+  refEventSchema,
+  releaseEventSchema,
   statusEventSchema,
+  subIssuesEventSchema,
   workflowRunEventSchema,
 } from "./github-schemas";
 import { githubAppAuthSchema, githubAppTokenSource, type TokenFor } from "./app-auth";
@@ -200,6 +204,11 @@ function commentTarget(repo: string, body: Record<string, unknown>): string {
   return `${repo}:${kind}:${issue.number}`;
 }
 
+/** A made or removed branch's or tag's ref in full: `refs/heads/feat`, `refs/tags/v1`. */
+function refOf(made: { readonly ref: string; readonly ref_type: string }): string {
+  return `refs/${made.ref_type === "tag" ? "tags" : "heads"}/${made.ref}`;
+}
+
 function targetFor(event: string, body: Record<string, unknown>): string {
   const repo = stringField(recordOf(body["repository"]), "full_name");
   switch (event) {
@@ -225,6 +234,17 @@ function targetFor(event: string, body: Record<string, unknown>): string {
       return checkTarget(repo, checkRunEventSchema.parse(body).check_run);
     case "status":
       return `${repo}:commit:${statusEventSchema.parse(body).sha}`;
+    case "release":
+      return `${repo}:release:${releaseEventSchema.parse(body).release.tag_name}`;
+    case "label":
+      return `${repo}:label:${labelEventSchema.parse(body).label.name}`;
+    case "create":
+    case "delete":
+      // Addressed as a push is: the ref in full (`refs/heads/feat`, `refs/tags/v1`).
+      return `${repo}:${refOf(refEventSchema.parse(body))}`;
+    case "sub_issues":
+      // About the parent: its list of sub-issues changed.
+      return `${repo}:issue:${subIssuesEventSchema.parse(body).parent_issue.number}`;
     default:
       return `${repo}:${event}`;
   }

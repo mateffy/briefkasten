@@ -10,7 +10,7 @@
 [All packages](https://github.com/mateffy/briefkasten#packages)
 
 Linear's
-webhooks, Agent Session events included, verified with `Linear-Signature` (HMAC-SHA256) and a
+webhooks (issues, their comments, attachments and relations, and Agent Session events), verified with `Linear-Signature` (HMAC-SHA256) and a
 five-minute timestamp window, as typed events.
 
 ```bash

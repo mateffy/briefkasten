@@ -383,7 +383,7 @@ describe("the webhook", () => {
 
   it("accepts a Linear event it does not care about, so Linear stops retrying", async () => {
     // A 4xx would make Linear retry something we will never want.
-    const { request } = delivery({ type: "Comment", timestamp: Date.now() });
+    const { request } = delivery({ type: "Reaction", timestamp: Date.now() });
     const result = await handle(request);
     expect(result.status).toBe(202);
     expect(result.events).toEqual([]);
@@ -510,6 +510,73 @@ describe("who the allowlist sees", () => {
         "d1",
       )?.body["actor"],
     ).toBe("");
+  });
+});
+
+/** A signed delivery of a change on an issue: `type` with its `url` and `action`. */
+function partDelivery(type: string, change: Readonly<Record<string, unknown>>): Request {
+  const raw = JSON.stringify({
+    type,
+    action: "create",
+    createdAt: "2026-09-27T10:00:00.000Z",
+    webhookTimestamp: Date.now(),
+    url: "https://linear.app/acme/issue/ENG-12/fix-the-flaky-login#comment-1",
+    data: { id: "part-uuid", issueId: "issue-uuid" },
+    ...change,
+  });
+  const body = new TextEncoder().encode(raw);
+  return new Request("https://hooks.example.test/webhooks/linear", {
+    method: "POST",
+    headers: { "linear-signature": signatureOf(SECRET, body), "linear-delivery": "delivery-1" },
+    body,
+  });
+}
+
+describe("changes on an issue", () => {
+  it("publishes a comment, an attachment and a relation keyed on the issue of the page", async () => {
+    for (const [type, event] of [
+      ["Comment", "comment"],
+      ["Attachment", "attachment"],
+      ["IssueRelation", "issue_relation"],
+    ] as const) {
+      const result = await handle(partDelivery(type, {}));
+      expect(result.status).toBe(202);
+      expect(result.events).toEqual([
+        {
+          event,
+          target: "ENG-12",
+          body: {
+            action: "create",
+            identifier: "ENG-12",
+            delivery: "delivery-1",
+            id: "part-uuid",
+            createdAt: "2026-09-27T10:00:00.000Z",
+          },
+        },
+      ]);
+    }
+  });
+
+  it("ignores one that names no issue or no action, and carries what it lacks no further", async () => {
+    for (const change of [{ url: "https://linear.app/acme/project/x" }, { action: "" }]) {
+      const result = await handle(partDelivery("Comment", change));
+      expect(result.status).toBe(202);
+      expect(result.events).toEqual([]);
+    }
+    const bare = await handle(
+      partDelivery("Comment", {
+        url: "https://linear.app/acme/issue/ENG-12",
+        createdAt: "",
+        data: {},
+      }),
+    );
+    expect(bare.events).toEqual([
+      {
+        event: "comment",
+        target: "ENG-12",
+        body: { action: "create", identifier: "ENG-12", delivery: "delivery-1" },
+      },
+    ]);
   });
 });
 

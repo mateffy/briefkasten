@@ -117,6 +117,8 @@ export { configPath, loadConfig, loadConfigFile } from "./load";
 export type { AnyApp, LoadedFile } from "./load";
 export * from "./model";
 export * from "./endpoint";
+export * from "./forward";
+export { newWebhookSecret } from "./standard-webhooks";
 export { MODES, hookPath, hookUrl } from "./modes";
 export type { HookAddress, HookPath, ModePreset } from "./modes";
 export { applyMutation } from "./mutations";

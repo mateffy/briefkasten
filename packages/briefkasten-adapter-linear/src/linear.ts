@@ -34,7 +34,10 @@ import { deliveries, samples } from "./samples";
  *
  * Linear's data-change webhooks are forwarded too: an `Issue` delivery (`create`, `update`,
  * `remove`) becomes an `issue` event keyed on the issue identifier, so fabrik hears when an
- * issue it tracks is removed.
+ * issue it tracks is removed. A change on an issue (a `Comment`, an `Attachment`, an
+ * `IssueRelation`) becomes a `comment`, `attachment` or `issue_relation` event keyed on the same
+ * identifier, read off the delivery's issue page (`url`), so fabrik loads that issue again
+ * instead of waiting for its sweep.
  *
  * Signature verification is Linear's own, and declarative: the preset (`./preset.ts`). What
  * a delivery becomes is the code here, through the preset's one door (`refine`).
@@ -237,14 +240,51 @@ function issueEventOf(
   };
 }
 
+/** The changes on an issue that are forwarded, by Linear's type, and the event each becomes. */
+const ISSUE_PARTS: Readonly<Record<string, string>> = {
+  Comment: "comment",
+  Attachment: "attachment",
+  IssueRelation: "issue_relation",
+};
+
+/** An issue's identifier in its page's URL: `https://linear.app/acme/issue/ENG-12/title`. */
+const ISSUE_PAGE = /\/issue\/([A-Za-z][A-Za-z\d]*-\d+)(?:[/?#]|$)/;
+
+/**
+ * A change on an issue (a comment, an attachment, a relation) as one event keyed on the issue's
+ * identifier, which Linear gives only in the delivery's page of it (`url`); what names no issue,
+ * or no action, is ignored: nothing in it is worth a retry.
+ */
+function issuePartEvent(event: string, envelope: LinearEnvelope, deliveryId: string): Refined {
+  const identifier = ISSUE_PAGE.exec(envelope.url)?.[1];
+  if (identifier === undefined || envelope.action === "") {
+    return { ignored: `${event} without an issue` };
+  }
+  const id = envelope.data["id"];
+  return [
+    {
+      event,
+      target: identifier,
+      body: {
+        action: envelope.action,
+        identifier,
+        delivery: deliveryId,
+        ...(typeof id === "string" ? { id } : {}),
+        ...(envelope.createdAt === "" ? {} : { createdAt: envelope.createdAt }),
+      },
+    },
+  ];
+}
+
 /** The fields a rejected payload got wrong, path by path, for the refusal to name them. */
 function issuesOf(error: z.ZodError): readonly string[] {
   return error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
 }
 
 /**
- * What a verified delivery becomes: an `issue` event for an `Issue` change, an `agent_session`
- * event for an `AgentSessionEvent`, a refusal naming the fields of one that cannot be read (Linear
+ * What a verified delivery becomes: an `issue` event for an `Issue` change, a `comment`,
+ * `attachment` or `issue_relation` event for a change on an issue, an `agent_session` event for
+ * an `AgentSessionEvent`, a refusal naming the fields of one that cannot be read (Linear
  * retries a 4xx, which is what we want until the shape matches), and nothing for any other
  * Linear event (a 4xx would make Linear retry something we are never going to want).
  */
@@ -267,6 +307,10 @@ export function refineDelivery(_event: NewEvent, context: RefineContext): Refine
           refused: BAD_REQUEST,
           body: { error: "unreadable issue", at: read.issues, keys: Object.keys(envelope.data) },
         };
+  }
+  const part = ISSUE_PARTS[type];
+  if (part !== undefined) {
+    return issuePartEvent(part, envelope, deliveryId);
   }
   if (type !== "AgentSessionEvent") {
     return { ignored: type || "unknown" };

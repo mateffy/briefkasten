@@ -1,6 +1,7 @@
 import { base62Token } from "./crypto";
 import type { DeliveryPolicy, Mode, Receipts } from "./model";
 import type { BriefkastenEvent } from "./events";
+import { truncateBytes } from "./protocol";
 import type { WebhookPayload } from "./standard-webhooks";
 
 /**
@@ -42,6 +43,103 @@ export const PUSH_DELIVERY: DeliveryPolicy = {
   prefetch: PUSH_PREFETCH,
   receipts: PUSH_RECEIPTS,
 };
+
+/** The answer by which a receiver asks not to be sent to again. */
+export const HTTP_GONE = 410;
+
+/** Answers that ask the sender to slow down: their `Retry-After` is the retry's wait. */
+export const THROTTLED_STATUSES: readonly number[] = [429, 502, 504];
+
+/** How much of a failed answer's body an error keeps. */
+export const ANSWER_HEAD_BYTES = 1024;
+
+const MS_PER_SECOND = 1000;
+
+/** The seconds a `Retry-After` asks for (seconds, or an HTTP date); undefined when unreadable. */
+export function retryAfterSeconds(header: string | null, now: number): number | undefined {
+  if (header === null) {
+    return undefined;
+  }
+  const trimmed = header.trim();
+  if (/^\d+$/.test(trimmed)) {
+    return Number(trimmed);
+  }
+  const at = Date.parse(trimmed);
+  return Number.isNaN(at) ? undefined : Math.max(0, Math.ceil((at - now) / MS_PER_SECOND));
+}
+
+/**
+ * What the answer to a POSTed delivery says, the same for a push endpoint and a listener's
+ * forward: a 2xx delivered it; `410 Gone` asks not to be sent to again; a redirect is a failure
+ * (never followed); 429, 502 and 504 give their `Retry-After` as the retry's wait.
+ */
+export interface DeliveryAnswer {
+  readonly status: number;
+  /** A 2xx: delivered. */
+  readonly ok: boolean;
+  /** `410 Gone`. */
+  readonly gone: boolean;
+  /** A 3xx, which is not followed. */
+  readonly redirect: boolean;
+  /** The start of a failed answer's body, at most {@link ANSWER_HEAD_BYTES}; none when empty. */
+  readonly head?: string;
+  /** The wait a throttled answer asked for, in seconds. */
+  readonly retryIn?: number;
+}
+
+/** Reads an answer: a delivered one's body is let go unread; a failed one's is read only so far. */
+export async function deliveryAnswer(response: Response, now: number): Promise<DeliveryAnswer> {
+  const { status } = response;
+  const facts = {
+    status,
+    ok: status >= 200 && status < 300,
+    gone: status === HTTP_GONE,
+    redirect: status >= 300 && status < 400,
+  };
+  if (facts.ok) {
+    await response.body?.cancel();
+    return facts;
+  }
+  const head = await answerHead(response);
+  const retryIn = THROTTLED_STATUSES.includes(status)
+    ? retryAfterSeconds(response.headers.get("retry-after"), now)
+    : undefined;
+  return {
+    ...facts,
+    ...(head === "" ? {} : { head }),
+    ...(retryIn === undefined ? {} : { retryIn }),
+  };
+}
+
+/** The first {@link ANSWER_HEAD_BYTES} of a body, read no further; what was read if it breaks off. */
+async function answerHead(response: Response): Promise<string> {
+  const reader = response.body?.getReader();
+  if (reader === undefined) {
+    return "";
+  }
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (size < ANSWER_HEAD_BYTES) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      chunks.push(value);
+      size += value.byteLength;
+    }
+  } catch {
+    // A body that breaks off still says what it said so far.
+  }
+  await reader.cancel().catch(() => undefined);
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return truncateBytes(new TextDecoder().decode(bytes), ANSWER_HEAD_BYTES);
+}
 
 const ID_LENGTH = 16;
 
@@ -153,6 +251,43 @@ export function privateAddress(host: string): boolean {
     name === "localhost" ||
     /\.(localhost|local|internal|home\.arpa)$/.test(name)
   );
+}
+
+/**
+ * Whether a host is loopback only: `127.0.0.0/8`, `::1`, an IPv4-mapped loopback, or the name
+ * `localhost`. A forward sends to loopback by default and to a private address only when asked
+ * (`--allow-private`), which is why this stays apart from `privateAddress()`.
+ */
+export function loopbackAddress(host: string): boolean {
+  const bare = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+  const v4 = IPV4.exec(bare);
+  if (v4 !== null) {
+    const octets = v4.slice(1).map((octet) => Number(octet));
+    return octets[0] === 127;
+  }
+  if (bare.includes(":")) {
+    return loopbackV6(bare);
+  }
+  return bare.toLowerCase().replace(/\.$/, "") === "localhost";
+}
+
+/** Whether an IPv6 address (no brackets) is loopback or an IPv4-mapped loopback. */
+function loopbackV6(address: string): boolean {
+  const lower = address.toLowerCase();
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(lower)?.[1];
+  if (mapped !== undefined) {
+    return loopbackAddress(mapped);
+  }
+  const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(lower);
+  if (hex !== null) {
+    const quad = hex
+      .slice(1)
+      .map((word) => Number.parseInt(word, 16))
+      .flatMap((word) => [word >> 8, word & 0xff])
+      .join(".");
+    return loopbackAddress(quad);
+  }
+  return lower === "::1";
 }
 
 /**

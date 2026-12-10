@@ -11,7 +11,9 @@ import {
   localInstances,
   nodeDeps,
   pause,
+  resolveHost,
   stopSignal,
+  watchFile,
   type ProcessLike,
   type Terminal,
 } from "./node-deps";
@@ -93,6 +95,38 @@ describe("pause", () => {
   });
 });
 
+describe("resolveHost", () => {
+  it("gives the addresses of a name, and none for a name that does not resolve", async () => {
+    expect(await resolveHost("127.0.0.1")).toEqual(["127.0.0.1"]);
+    expect(await resolveHost("nothing.invalid")).toEqual([]);
+  });
+});
+
+describe("watchFile", () => {
+  it("calls once a burst of writes to the file settles, ignores its neighbours, and stops", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bk-watch-"));
+    const path = join(dir, "briefkasten.forward.json");
+    let changes = 0;
+    const settled = new Promise<void>((resolve) => {
+      const stop = watchFile(
+        path,
+        () => {
+          changes += 1;
+          stop();
+          resolve();
+        },
+        50,
+      );
+    });
+    await writeFile(join(dir, "other.json"), "{}");
+    await writeFile(path, "{}");
+    await writeFile(path, "{ }");
+    await settled;
+    await pause(100);
+    expect(changes).toBe(1);
+  });
+});
+
 describe("nodeDeps", () => {
   it("wires the terminal, the process and the clock", async () => {
     const tty = terminal(false);
@@ -120,6 +154,9 @@ describe("nodeDeps", () => {
     expect(deps.timeout(60_000).aborted).toBe(false);
     expect(deps.random()).toBeLessThan(1);
     expect(deps.stopped()).toBe(deps.stopped());
+    expect(await deps.resolve("localhost")).not.toEqual([]);
+    const dir = await mkdtemp(join(tmpdir(), "bk-watch-"));
+    deps.watch(join(dir, "a.json"), () => undefined)();
     const fetched = await deps.fetch(new Request("data:text/plain,hi"));
     expect(await fetched.text()).toBe("hi");
     const lines: string[] = [];

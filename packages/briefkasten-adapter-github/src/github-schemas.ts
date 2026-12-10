@@ -222,6 +222,46 @@ const statusEventSchema = z.object({
   sender: userSchema.nullish(),
 });
 
+/** A release published, edited or removed. */
+const releaseEventSchema = z.object({
+  action: z.string(),
+  release: z.object({
+    id: z.number(),
+    tag_name: z.string(),
+    name: z.string().nullish(),
+    html_url: z.string().nullish(),
+    draft: z.boolean().optional(),
+    prerelease: z.boolean().optional(),
+  }),
+  repository: repositorySchema,
+  sender: userSchema.nullish(),
+});
+
+/** A repository's label made, changed or removed: every issue that carries it shows it. */
+const labelEventSchema = z.object({
+  action: z.string(),
+  label: z.object({ name: z.string(), color: z.string().nullish() }),
+  repository: repositorySchema,
+  sender: userSchema.nullish(),
+});
+
+/** A branch or a tag made (`create`) or removed (`delete`): `ref` is its bare name. */
+const refEventSchema = z.object({
+  ref: z.string(),
+  ref_type: z.string(),
+  repository: repositorySchema,
+  sender: userSchema.nullish(),
+});
+
+/** A sub-issue added to or removed from its parent issue. */
+const subIssuesEventSchema = z.object({
+  action: z.string(),
+  parent_issue: z.object({ number: z.number() }),
+  sub_issue: z.object({ number: z.number() }).nullish(),
+  repository: repositorySchema,
+  sender: userSchema.nullish(),
+});
+
 export const events = {
   ping: pingSchema,
   push: pushSchema,
@@ -235,6 +275,11 @@ export const events = {
   check_suite: checkSuiteEventSchema,
   check_run: checkRunEventSchema,
   status: statusEventSchema,
+  release: releaseEventSchema,
+  label: labelEventSchema,
+  create: refEventSchema,
+  delete: refEventSchema,
+  sub_issues: subIssuesEventSchema,
 };
 
 /** Record-typed view of the event table for runtime lookup by header name. */
@@ -246,7 +291,11 @@ export {
   issueCommentEventSchema,
   pullRequestSchema,
   issuesEventSchema,
+  labelEventSchema,
   pullRequestEventSchema,
+  refEventSchema,
+  releaseEventSchema,
+  subIssuesEventSchema,
   pushSchema,
   reviewCommentEventSchema,
   reviewEventSchema,
